@@ -250,3 +250,17 @@ table.t tr:last-child td { border-bottom: 0; }
   #print-root .fpage { page-break-after: always; break-after: page; box-shadow: none; }
   #print-root .fpage:last-child { page-break-after: auto; break-after: auto; }
 }
+
+/* visits */
+.vgrid { align-items: start; }
+.vhead { font-weight: 600; color: var(--navy); margin-bottom: 8px; }
+.vcount { max-width: 200px; margin-bottom: 8px; }
+.vdates { display: grid; gap: 6px; }
+.vdate { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+ol.visits { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+ol.visits li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 14px; padding: 8px 10px; background: #f6f8fb; border-radius: 10px; }
+ol.visits li b { color: var(--navy); font-weight: 600; min-width: 64px; }
+ol.visits .gap { color: var(--muted); font-size: 12px; }
+.btn.wa { background: #25d366; border-color: #25d366; color: #fff; }
+.btn.wa:hover { background: #1ebe5b; }
+.wa-how { background: #f6f8fb; border-radius: 10px; padding: 10px 12px; font-size: 13px; color: var(--muted); line-height: 1.8; }

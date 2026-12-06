@@ -152,6 +152,7 @@
   function logoutLocal() {
     if (S.user) store.del('qudra_cases_' + S.user.id);
     store.del('qudra_token'); store.del('qudra_me');
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ }
     S.cases = null; S.cur = null; S.thumbs = {}; S.blobs = {}; S.caseCache = {};
     renderLogin();
   }
@@ -274,6 +275,7 @@
         '<div class="meta">' + (c.phone ? '<span class="ltr">' + esc(c.phone) + '</span>' : '') +
         (c.orgName ? '<span class="chip org">' + esc(c.orgName) + '</span>' : '') +
         (c.prosthesisType ? '<span>· ' + esc(c.prosthesisType) + '</span>' : '') + '</div>' +
+        visitsMeta(c) +
         '<div class="meta small">آخر تحديث: ' + esc(fmtDT(c.updatedAt)) + '</div></div>';
     }).join('') + '</div>';
     $$('.case-card').forEach(function (el) { el.onclick = function () { location.hash = '#/case/' + el.dataset.id; }; });
@@ -379,6 +381,75 @@
 
   function refreshCaseParts() { if ($('#casePage')) drawCase(currentTab()); }
 
+  /* ---------- fittings (بروفة) & follow-ups (متابعة) ---------- */
+
+  var VISIT_KINDS = [['fittings', 'البروفات', 'بروفة'], ['followups', 'المتابعات', 'متابعة']];
+
+  function visitsOf(c) {
+    var v = c.visits || {};
+    return { fittings: (v.fittings || []).slice(), followups: (v.followups || []).slice() };
+  }
+
+  function visitsMeta(c) {
+    var v = visitsOf(c);
+    if (!v.fittings.length && !v.followups.length) return '';
+    return '<div class="meta small">' + (v.fittings.length ? '<span>بروفة ×' + v.fittings.length + '</span>' : '') +
+      (v.fittings.length && v.followups.length ? '<span>·</span>' : '') +
+      (v.followups.length ? '<span>متابعة ×' + v.followups.length + '</span>' : '') + '</div>';
+  }
+
+  function daysText(n) { return n === 1 ? 'يوم' : n === 2 ? 'يومين' : n >= 3 && n <= 10 ? n + ' أيام' : n + ' يوم'; }
+
+  function visitList(dates, one) {
+    if (!dates.length) return '<div class="muted small">لسه مفيش</div>';
+    var prev = null;
+    return '<ol class="visits">' + dates.map(function (d, i) {
+      var gap = '';
+      if (d && prev) {
+        var n = Math.round((new Date(d + 'T00:00:00') - new Date(prev + 'T00:00:00')) / 86400000);
+        gap = '<span class="gap">' + (n >= 0 ? 'بعد ' + daysText(n) + ' من اللي قبلها' : '') + '</span>';
+      }
+      if (d) prev = d;
+      return '<li><b>' + one + ' ' + (i + 1) + '</b><span>' + (d ? F.fmtDate(d) : '<span class="muted">لسه متحددش</span>') + '</span>' + gap + '</li>';
+    }).join('') + '</ol>';
+  }
+
+  function visitsCard(c) {
+    var v = visitsOf(c);
+    var card = h('<div class="card" style="margin-bottom:16px"><h2>البروفات والمتابعات</h2><div class="grid2 vgrid"></div></div>');
+    var grid = $('.vgrid', card);
+    if (!isStaff()) {
+      VISIT_KINDS.forEach(function (k) {
+        grid.appendChild(h('<div><div class="vhead">' + k[1] + ' <span class="chip">' + v[k[0]].length + '</span></div>' + visitList(v[k[0]], k[2]) + '</div>'));
+      });
+      return card;
+    }
+    VISIT_KINDS.forEach(function (k) {
+      var col = h('<div><label class="f vcount"><span>عدد ' + k[1] + '</span><input class="i ltr" type="number" min="0" max="50" inputmode="numeric" value="' + v[k[0]].length + '"></label><div class="vdates"></div></div>');
+      var dates = $('.vdates', col), cnt = $('input', col);
+      function draw() {
+        var n = Math.max(0, Math.min(50, parseInt(cnt.value, 10) || 0));
+        while (v[k[0]].length < n) v[k[0]].push('');
+        v[k[0]].length = n;
+        dates.innerHTML = v[k[0]].map(function (d, i) {
+          return '<label class="vdate"><span>' + k[2] + ' ' + (i + 1) + '</span><input class="i" type="date" data-i="' + i + '" value="' + esc(d) + '"></label>';
+        }).join('');
+        $$('input', dates).forEach(function (inp) { inp.onchange = function () { v[k[0]][+inp.dataset.i] = inp.value; }; });
+      }
+      cnt.oninput = draw; draw();
+      grid.appendChild(col);
+    });
+    var bar = h('<div class="row" style="margin-top:14px"><button class="btn primary">حفظ المواعيد</button><span class="muted small">الجهة بتشوف المواعيد دي عشان تعرف التأخير من فين</span></div>');
+    $('button', bar).onclick = function () {
+      var b = this; b.disabled = true;
+      api('setVisits', { id: c.id, fittings: v.fittings, followups: v.followups }).then(function (nd) {
+        S.cur = nd; S.caseCache[nd.case.id] = nd; S.cases = null; toast('اتحفظت المواعيد'); drawCase('status');
+      }).catch(function (e) { toast(e.message, true); b.disabled = false; });
+    };
+    card.appendChild(bar);
+    return card;
+  }
+
   function drawStatus(body) {
     var d = S.cur, c = d.case, ci = statusIdx(c.status);
     var info = [['رقم الملف', c.fileNo, 1], ['رقم التليفون', c.phone, 1], ['الرقم القومي', c.nationalId, 1], ['ولي الأمر', c.guardian],
@@ -390,12 +461,13 @@
       (isStaff() ? '<div class="row"><select class="i" id="ns" style="width:auto">' + S.statuses.map(function (s) {
         return '<option' + (s === c.status ? ' selected' : '') + '>' + esc(s) + '</option>';
       }).join('') + '</select><input class="i" id="nn" placeholder="ملاحظة (اختياري)" style="flex:1;min-width:180px"><button class="btn primary" id="ss">تحديث الحالة</button></div>' : '') +
-      '</div><div class="two-col"><div class="card"><h2>بيانات العميل</h2><div class="grid2">' + info.map(function (r) {
+      '</div><div id="vcard"></div><div class="two-col"><div class="card"><h2>بيانات العميل</h2><div class="grid2">' + info.map(function (r) {
         return '<div><div class="muted small">' + r[0] + '</div><div' + (r[2] ? ' class="ltr" style="text-align:right"' : '') + '>' + (esc(r[1]) || '—') + '</div></div>';
       }).join('') + '</div>' + (c.notes ? '<div style="margin-top:14px"><div class="muted small">ملاحظات</div><div style="white-space:pre-wrap">' + esc(c.notes) + '</div></div>' : '') +
       '</div><div class="card"><h2>سجل الحالة</h2><ul class="log">' + d.log.map(function (l) {
         return '<li>' + chip(l.status) + '<div style="flex:1">' + (l.note ? esc(l.note) : '') + '<div class="when">' + esc(fmtDT(l.at)) + (l.by ? ' · ' + esc(l.by) : '') + '</div></div></li>';
       }).join('') + '</ul></div></div>';
+    $('#vcard').appendChild(visitsCard(c));
     if (isStaff()) $('#ss').onclick = function () {
       var btn = this; btn.disabled = true;
       api('setStatus', { id: c.id, status: $('#ns').value, note: $('#nn').value }).then(function (nd) {
@@ -717,6 +789,7 @@
       '<div class="actions-bar">' +
       (ro ? '' : '<button class="btn" id="sv">حفظ</button><button class="btn primary" id="svp">' + (st.id ? 'حفظ وطباعة' : 'حفظ وطباعة') + '</button>') +
       (st.id ? (ro ? '<button class="btn primary" id="pr">طباعة</button>' : '') + '<button class="btn" id="pdf">تحميل PDF</button>' : '') +
+      (st.id && !ro ? '<button class="btn wa" id="wa">' + WA_ICON + ' واتساب</button>' : '') +
       (st.id && isAdmin() ? '<button class="btn danger" id="dd">مسح</button>' : '') +
       '</div></div>' +
       '<div class="editor"><div class="card panel" id="fp"></div><div class="preview"><div class="preview-box" id="pv"></div>' +
@@ -801,12 +874,76 @@
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
       }).catch(function (e) { toast(e.message, true); }).then(function () { b.disabled = false; b.textContent = old; });
     };
+    if ($('#wa')) $('#wa').onclick = function () { whatsappModal(st, values()); };
     if ($('#dd')) $('#dd').onclick = function () {
       if (!confirmInline(this, 'دوس تاني للتأكيد')) return;
       api('deleteDoc', { id: st.id }).then(function () {
         cd.docs = cd.docs.filter(function (x) { return x.id !== st.id; }); toast('اتمسح'); location.hash = '#/case/' + st.caseId + '/docs';
       }).catch(function (e) { toast(e.message, true); });
     };
+  }
+
+  /* ---------- WhatsApp ---------- */
+
+  var WA_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.8-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1 2.7.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>';
+
+  function waNumber(phone) {
+    var d = String(phone || '').replace(/[^0-9]/g, '');
+    if (d.indexOf('00') === 0) d = d.slice(2);
+    if (d.length === 11 && d.charAt(0) === '0') d = '2' + d;   // 01xxxxxxxxx -> 201xxxxxxxxx (Egypt)
+    else if (d.length === 10 && d.charAt(0) === '1') d = '20' + d;
+    return d.length >= 10 ? d : '';
+  }
+
+  function whatsappModal(st, values) {
+    var c = S.cur.case, form = F.FORMS[st.type];
+    var org = S.orgs.filter(function (o) { return o.id === c.orgId; })[0];
+    var opts = [];
+    if (org) opts.push(['org', 'الجهة: ' + org.name, org.phone || '']);
+    opts.push(['client', 'العميل: ' + c.name, c.phone || '']);
+    opts.push(['other', 'رقم تاني', '']);
+    var first = opts.filter(function (o) { return waNumber(o[2]); })[0] || opts[opts.length - 1];
+    var body = h('<div style="display:grid;gap:12px"><div class="muted small">' + esc(form.title) + ' <span class="ltr">' + esc(st.number) + '</span> · ' + esc(c.name) + '</div>' +
+      '<div style="display:grid;gap:6px">' + opts.map(function (o) {
+        var ok = o[0] === 'other' || waNumber(o[2]);
+        return '<label class="chk"><input type="radio" name="to" value="' + o[0] + '"' + (o === first ? ' checked' : '') + (ok ? '' : ' disabled') + '>' + esc(o[1]) +
+          (o[2] ? ' <span class="ltr muted small">' + esc(o[2]) + '</span>' : (o[0] === 'other' ? '' : ' <span class="muted small">(مفيش رقم متسجل)</span>')) + '</label>';
+      }).join('') + '</div>' +
+      '<input class="i ltr" id="waOther" placeholder="01xxxxxxxxx" inputmode="tel" style="display:none">' +
+      '<div class="wa-how"><b>لينك</b>: الرسالة بتتبعت جاهزة ومعاها لينك الـ PDF، وأي حد معاه اللينك يقدر يفتحه.<br><b>ملف</b>: الـ PDF بيتحمّل عندك والمحادثة بتفتح، وإنت ترفقه بنفسك.</div></div>');
+    function sync() { $('#waOther', body).style.display = $('[name=to]:checked', body).value === 'other' ? '' : 'none'; }
+    $$('[name=to]', body).forEach(function (r) { r.onchange = sync; }); sync();
+    function target() {
+      var k = $('[name=to]:checked', body).value;
+      var n = k === 'other' ? waNumber($('#waOther', body).value) : waNumber((opts.filter(function (o) { return o[0] === k; })[0] || [])[2]);
+      if (!n) throw new Error('اكتب رقم واتساب صحيح');
+      return n;
+    }
+    function text(url) {
+      return 'مركز قدرة للأطراف الصناعية\n' + form.title + ' ' + (st.number || '') + '\nالعميل: ' + c.name + (url ? '\n' + url : '');
+    }
+    function go(withLink) {
+      var n = target();
+      var w = window.open('', '_blank'); // opened now so the browser doesn't block it
+      return makePdf(st.type, values).then(function (blob) {
+        if (!withLink) {
+          var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+          a.download = form.title + ' ' + (st.number || '') + ' - ' + c.name + '.pdf';
+          document.body.appendChild(a); a.click(); a.remove();
+          return null;
+        }
+        return readB64(blob).then(function (b64) { return api('attachDocPdf', { id: st.id, b64: b64, share: true }); }).then(function (r) { return r.url; });
+      }).then(function (url) {
+        var link = 'https://wa.me/' + n + '?text=' + encodeURIComponent(text(url));
+        if (w) w.location.href = link; else location.href = link;
+        if (!withLink) toast('الملف اتحمّل، ارفقه في المحادثة');
+      }).catch(function (e) { if (w) w.close(); throw e; });
+    }
+    openModal('ابعت على واتساب', body, [
+      { label: 'ابعت لينك', cls: 'primary', onClick: function () { return go(true); } },
+      { label: 'ابعت الملف', onClick: function () { return go(false); } },
+      { label: 'إلغاء' }
+    ]);
   }
 
   function inp(label, k, val, opts) {
@@ -942,7 +1079,7 @@
       '<p class="muted">كل جهة ليها يوزرز بتشوف حالاتها بس. اعمل الجهة هنا، وبعدين اعملها يوزر من صفحة المستخدمين.</p><div id="ol"><div class="spinner"></div></div>';
     $('#no').onclick = function () { orgModal({}); };
     Promise.all([api('listOrgs'), api('listUsers'), S.cases ? Promise.resolve(S.cases) : api('listCases')]).then(function (r) {
-      S.orgs = r[0].map(function (o) { return { id: o.id, name: o.name, active: o.active === 'true' }; });
+      S.orgs = r[0].map(function (o) { return { id: o.id, name: o.name, phone: o.phone, active: o.active === 'true' }; });
       S.cases = r[2];
       var orgs = r[0], users = r[1], cases = r[2];
       if (!orgs.length) { $('#ol').innerHTML = '<div class="empty">لسه مفيش جهات</div>'; return; }
@@ -995,7 +1132,7 @@
       '<p class="muted"><b>أدمن</b>: كل حاجة · <b>موظف</b>: يسجل حالات ويرفع ملفات ويعمل نماذج · <b>جهة</b>: يشوف حالات جهته بس من غير تعديل</p><div id="ul"><div class="spinner"></div></div>';
     $('#nu').onclick = function () { userModal({ role: 'staff' }); };
     Promise.all([api('listUsers'), api('listOrgs')]).then(function (r) {
-      S.orgs = r[1].map(function (o) { return { id: o.id, name: o.name, active: o.active === 'true' }; });
+      S.orgs = r[1].map(function (o) { return { id: o.id, name: o.name, phone: o.phone, active: o.active === 'true' }; });
       var users = r[0];
       $('#ul').innerHTML = '<div class="tbl-wrap"><table class="t"><tr><th>الاسم</th><th>اسم المستخدم</th><th>النوع</th><th>الجهة</th><th>الحالة</th><th></th></tr>' + users.map(function (u) {
         return '<tr><td><b>' + esc(u.name) + '</b></td><td class="ltr" style="text-align:right">' + esc(u.username) + '</td><td>' + ROLE[u.role] + '</td><td>' + esc(orgName(u.orgId)) + '</td>' +
