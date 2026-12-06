@@ -384,7 +384,7 @@
   /* ---------- fittings (بروفة) & follow-ups (متابعة) ---------- */
 
   // [key, plural, singular, has attendance buttons]
-  var VISIT_KINDS = [['fittings', 'البروفات', 'بروفة', false], ['followups', 'المتابعات', 'متابعة', true]];
+  var VISIT_KINDS = [['fittings', 'البروفات', 'بروفة', true], ['followups', 'المتابعات', 'متابعة', true]];
 
   function visitItem(x) {
     if (x && typeof x === 'object') return { date: x.date || '', status: x.status === 'came' || x.status === 'missed' ? x.status : '' };
@@ -399,7 +399,7 @@
   function visitsMeta(c) {
     var v = visitsOf(c);
     if (!v.fittings.length && !v.followups.length) return '';
-    var missed = v.followups.filter(function (x) { return x.status === 'missed'; }).length;
+    var missed = v.fittings.concat(v.followups).filter(function (x) { return x.status === 'missed'; }).length;
     var parts = [];
     if (v.fittings.length) parts.push('<span>بروفة ×' + v.fittings.length + '</span>');
     if (v.followups.length) parts.push('<span>متابعة ×' + v.followups.length + '</span>');
@@ -439,7 +439,7 @@
       return card;
     }
     function payload() {
-      return { id: c.id, fittings: v.fittings.map(function (x) { return x.date; }), followups: v.followups };
+      return { id: c.id, fittings: v.fittings, followups: v.followups };
     }
     var saving = false;
     function save(msg, btn) {
