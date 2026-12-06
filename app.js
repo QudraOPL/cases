@@ -383,34 +383,46 @@
 
   /* ---------- fittings (بروفة) & follow-ups (متابعة) ---------- */
 
-  var VISIT_KINDS = [['fittings', 'البروفات', 'بروفة'], ['followups', 'المتابعات', 'متابعة']];
+  // [key, plural, singular, has attendance buttons]
+  var VISIT_KINDS = [['fittings', 'البروفات', 'بروفة', false], ['followups', 'المتابعات', 'متابعة', true]];
+
+  function visitItem(x) {
+    if (x && typeof x === 'object') return { date: x.date || '', status: x.status === 'came' || x.status === 'missed' ? x.status : '' };
+    return { date: x || '', status: '' };
+  }
 
   function visitsOf(c) {
     var v = c.visits || {};
-    return { fittings: (v.fittings || []).slice(), followups: (v.followups || []).slice() };
+    return { fittings: (v.fittings || []).map(visitItem), followups: (v.followups || []).map(visitItem) };
   }
 
   function visitsMeta(c) {
     var v = visitsOf(c);
     if (!v.fittings.length && !v.followups.length) return '';
-    return '<div class="meta small">' + (v.fittings.length ? '<span>بروفة ×' + v.fittings.length + '</span>' : '') +
-      (v.fittings.length && v.followups.length ? '<span>·</span>' : '') +
-      (v.followups.length ? '<span>متابعة ×' + v.followups.length + '</span>' : '') + '</div>';
+    var missed = v.followups.filter(function (x) { return x.status === 'missed'; }).length;
+    var parts = [];
+    if (v.fittings.length) parts.push('<span>بروفة ×' + v.fittings.length + '</span>');
+    if (v.followups.length) parts.push('<span>متابعة ×' + v.followups.length + '</span>');
+    if (missed) parts.push('<span class="miss">غياب ×' + missed + '</span>');
+    return '<div class="meta small">' + parts.join('<span>·</span>') + '</div>';
   }
 
   function daysText(n) { return n === 1 ? 'يوم' : n === 2 ? 'يومين' : n >= 3 && n <= 10 ? n + ' أيام' : n + ' يوم'; }
 
-  function visitList(dates, one) {
-    if (!dates.length) return '<div class="muted small">لسه مفيش</div>';
+  var ATT = { came: '<span class="att came">✓ جت</span>', missed: '<span class="att missed">✗ مجتش</span>' };
+
+  function visitList(items, one) {
+    if (!items.length) return '<div class="muted small">لسه مفيش</div>';
     var prev = null;
-    return '<ol class="visits">' + dates.map(function (d, i) {
-      var gap = '';
+    return '<ol class="visits">' + items.map(function (it, i) {
+      var d = it.date, gap = '';
       if (d && prev) {
         var n = Math.round((new Date(d + 'T00:00:00') - new Date(prev + 'T00:00:00')) / 86400000);
         gap = '<span class="gap">' + (n >= 0 ? 'بعد ' + daysText(n) + ' من اللي قبلها' : '') + '</span>';
       }
       if (d) prev = d;
-      return '<li><b>' + one + ' ' + (i + 1) + '</b><span>' + (d ? F.fmtDate(d) : '<span class="muted">لسه متحددش</span>') + '</span>' + gap + '</li>';
+      return '<li><b>' + one + ' ' + (i + 1) + '</b><span>' + (d ? F.fmtDate(d) : '<span class="muted">لسه متحددش</span>') + '</span>' +
+        (ATT[it.status] || '') + gap + '</li>';
     }).join('') + '</ol>';
   }
 
@@ -420,32 +432,53 @@
     var grid = $('.vgrid', card);
     if (!isStaff()) {
       VISIT_KINDS.forEach(function (k) {
-        grid.appendChild(h('<div><div class="vhead">' + k[1] + ' <span class="chip">' + v[k[0]].length + '</span></div>' + visitList(v[k[0]], k[2]) + '</div>'));
+        var missed = v[k[0]].filter(function (x) { return x.status === 'missed'; }).length;
+        grid.appendChild(h('<div><div class="vhead">' + k[1] + ' <span class="chip">' + v[k[0]].length + '</span>' +
+          (missed ? ' <span class="chip miss">غياب ' + missed + '</span>' : '') + '</div>' + visitList(v[k[0]], k[2]) + '</div>'));
       });
       return card;
+    }
+    function payload() {
+      return { id: c.id, fittings: v.fittings.map(function (x) { return x.date; }), followups: v.followups };
+    }
+    var saving = false;
+    function save(msg, btn) {
+      if (saving) return;
+      saving = true; if (btn) btn.disabled = true;
+      api('setVisits', payload()).then(function (nd) {
+        saving = false;
+        S.cur = nd; S.caseCache[nd.case.id] = nd; S.cases = null; toast(msg); drawCase('status');
+      }).catch(function (e) { saving = false; toast(e.message, true); if (btn) btn.disabled = false; });
     }
     VISIT_KINDS.forEach(function (k) {
       var col = h('<div><label class="f vcount"><span>عدد ' + k[1] + '</span><input class="i ltr" type="number" min="0" max="50" inputmode="numeric" value="' + v[k[0]].length + '"></label><div class="vdates"></div></div>');
       var dates = $('.vdates', col), cnt = $('input', col);
       function draw() {
         var n = Math.max(0, Math.min(50, parseInt(cnt.value, 10) || 0));
-        while (v[k[0]].length < n) v[k[0]].push('');
+        while (v[k[0]].length < n) v[k[0]].push({ date: '', status: '' });
         v[k[0]].length = n;
-        dates.innerHTML = v[k[0]].map(function (d, i) {
-          return '<label class="vdate"><span>' + k[2] + ' ' + (i + 1) + '</span><input class="i" type="date" data-i="' + i + '" value="' + esc(d) + '"></label>';
+        dates.innerHTML = v[k[0]].map(function (it, i) {
+          return '<div class="vdate' + (k[3] ? ' att-row' : '') + '"><span>' + k[2] + ' ' + (i + 1) + '</span>' +
+            '<input class="i" type="date" data-i="' + i + '" value="' + esc(it.date) + '">' +
+            (k[3] ? '<div class="att-btns"><button type="button" class="attb came' + (it.status === 'came' ? ' on' : '') + '" data-i="' + i + '" data-s="came">✓ جت</button>' +
+              '<button type="button" class="attb missed' + (it.status === 'missed' ? ' on' : '') + '" data-i="' + i + '" data-s="missed">✗ مجتش</button></div>' : '') +
+            '</div>';
         }).join('');
-        $$('input', dates).forEach(function (inp) { inp.onchange = function () { v[k[0]][+inp.dataset.i] = inp.value; }; });
+        $$('input', dates).forEach(function (inp) { inp.onchange = function () { v[k[0]][+inp.dataset.i].date = inp.value; }; });
+        $$('.attb', dates).forEach(function (b) {
+          b.onclick = function () {
+            var it = v[k[0]][+b.dataset.i];
+            it.status = it.status === b.dataset.s ? '' : b.dataset.s; // pressing the active one again clears it
+            draw();
+            save(it.status === 'came' ? 'اتسجل إن الحالة جت' : it.status === 'missed' ? 'اتسجل إن الحالة مجتش' : 'اتشال التسجيل');
+          };
+        });
       }
       cnt.oninput = draw; draw();
       grid.appendChild(col);
     });
-    var bar = h('<div class="row" style="margin-top:14px"><button class="btn primary">حفظ المواعيد</button><span class="muted small">الجهة بتشوف المواعيد دي عشان تعرف التأخير من فين</span></div>');
-    $('button', bar).onclick = function () {
-      var b = this; b.disabled = true;
-      api('setVisits', { id: c.id, fittings: v.fittings, followups: v.followups }).then(function (nd) {
-        S.cur = nd; S.caseCache[nd.case.id] = nd; S.cases = null; toast('اتحفظت المواعيد'); drawCase('status');
-      }).catch(function (e) { toast(e.message, true); b.disabled = false; });
-    };
+    var bar = h('<div class="row" style="margin-top:14px"><button class="btn primary">حفظ المواعيد</button><span class="muted small">الجهة بتشوف المواعيد والحضور عشان تعرف التأخير من فين</span></div>');
+    $('button', bar).onclick = function () { save('اتحفظت المواعيد', this); };
     card.appendChild(bar);
     return card;
   }

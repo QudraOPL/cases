@@ -264,3 +264,16 @@ ol.visits .gap { color: var(--muted); font-size: 12px; }
 .btn.wa { background: #25d366; border-color: #25d366; color: #fff; }
 .btn.wa:hover { background: #1ebe5b; }
 .wa-how { background: #f6f8fb; border-radius: 10px; padding: 10px 12px; font-size: 13px; color: var(--muted); line-height: 1.8; }
+
+/* follow-up attendance */
+.vdate.att-row { grid-template-columns: 90px 1fr auto; }
+.att-btns { display: flex; gap: 4px; }
+.attb { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; color: var(--muted); white-space: nowrap; }
+.attb.came.on { background: #d9fbf5; border-color: #00b89c; color: #007a68; font-weight: 600; }
+.attb.missed.on { background: #fde8e8; border-color: #e07a7a; color: #b42323; font-weight: 600; }
+.att { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.att.came { background: #d9fbf5; color: #007a68; }
+.att.missed { background: #fde8e8; color: #b42323; }
+.chip.miss, .meta .miss { background: #fde8e8; color: #b42323; }
+.meta .miss { padding: 0 6px; border-radius: 999px; }
+@media (max-width: 640px) { .vdate.att-row { grid-template-columns: 70px 1fr; } .vdate.att-row .att-btns { grid-column: 2; } }
