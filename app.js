@@ -931,9 +931,19 @@
       var users = r[0];
       $('#ul').innerHTML = '<div class="tbl-wrap"><table class="t"><tr><th>الاسم</th><th>اسم المستخدم</th><th>النوع</th><th>الجهة</th><th>الحالة</th><th></th></tr>' + users.map(function (u) {
         return '<tr><td><b>' + esc(u.name) + '</b></td><td class="ltr" style="text-align:right">' + esc(u.username) + '</td><td>' + ROLE[u.role] + '</td><td>' + esc(orgName(u.orgId)) + '</td>' +
-          '<td>' + (u.active ? '<span class="chip s4">شغال</span>' : '<span class="chip s6">موقوف</span>') + '</td><td><button class="btn sm" data-id="' + esc(u.id) + '">تعديل</button></td></tr>';
+          '<td>' + (u.active ? '<span class="chip s4">شغال</span>' : '<span class="chip s6">موقوف</span>') + '</td><td style="white-space:nowrap"><button class="btn sm" data-id="' + esc(u.id) + '">تعديل</button> ' +
+          (u.id === S.user.id ? '' : '<button class="btn sm danger" data-del="' + esc(u.id) + '">مسح</button>') + '</td></tr>';
       }).join('') + '</table></div>';
       $$('#ul button[data-id]').forEach(function (b) { b.onclick = function () { userModal(users.filter(function (u) { return u.id === b.dataset.id; })[0]); }; });
+      $$('#ul button[data-del]').forEach(function (b) {
+        b.onclick = function () {
+          var u = users.filter(function (x) { return x.id === b.dataset.del; })[0];
+          openModal('مسح المستخدم', '<p>هيتمسح حساب <b>' + esc(u.name) + '</b> (<span class="ltr">' + esc(u.username) + '</span>) نهائي ومش هيقدر يدخل تاني. الحالات والنماذج اللي عملها هتفضل زي ما هي.</p>', [
+            { label: 'امسح', cls: 'primary', onClick: function () { return api('deleteUser', { id: u.id }).then(function () { toast('اتمسح'); viewUsers(); }); } },
+            { label: 'إلغاء' }
+          ]);
+        };
+      });
     }).catch(function (e) { $('#ul').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
 
