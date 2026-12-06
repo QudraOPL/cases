@@ -896,9 +896,22 @@
           '<td>' + cases.filter(function (c) { return c.orgId === o.id; }).length + '</td>' +
           '<td>' + users.filter(function (u) { return u.orgId === o.id; }).length + '</td>' +
           '<td>' + (o.active === 'true' ? '<span class="chip s4">شغالة</span>' : '<span class="chip s6">موقوفة</span>') + '</td>' +
-          '<td><button class="btn sm" data-id="' + esc(o.id) + '">تعديل</button></td></tr>';
+          '<td style="white-space:nowrap"><button class="btn sm" data-id="' + esc(o.id) + '">تعديل</button> <button class="btn sm danger" data-del="' + esc(o.id) + '">مسح</button></td></tr>';
       }).join('') + '</table></div>';
       $$('#ol button[data-id]').forEach(function (b) { b.onclick = function () { orgModal(orgs.filter(function (o) { return o.id === b.dataset.id; })[0]); }; });
+      $$('#ol button[data-del]').forEach(function (b) {
+        b.onclick = function () {
+          var o = orgs.filter(function (x) { return x.id === b.dataset.del; })[0];
+          var nc = cases.filter(function (c) { return c.orgId === o.id; }).length;
+          var nu = users.filter(function (x) { return x.orgId === o.id; }).length;
+          openModal('مسح الجهة', '<p>هتتمسح جهة <b>' + esc(o.name) + '</b> نهائي.</p><ul style="margin:0;padding-inline-start:20px;line-height:1.9">' +
+            '<li>' + (nu ? 'يوزرز الجهة (' + nu + ') هيتمسحوا ومش هيقدروا يدخلوا تاني' : 'الجهة ملهاش يوزرز') + '</li>' +
+            '<li>' + (nc ? 'حالاتها (' + nc + ') <b>مش هتتمسح</b>، هتفضل موجودة وتبقى «بدون جهة»' : 'الجهة ملهاش حالات') + '</li></ul>', [
+            { label: 'امسح', cls: 'primary', onClick: function () { return api('deleteOrg', { id: o.id }).then(function () { S.cases = null; toast('اتمسحت'); viewOrgs(); }); } },
+            { label: 'إلغاء' }
+          ]);
+        };
+      });
     }).catch(function (e) { $('#ol').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
 
