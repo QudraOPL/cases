@@ -6,7 +6,7 @@
   var CFG = window.QUDRA_CONFIG || {};
   var CHUNK = 4 * 1024 * 1024; // 4 MB (multiple of 256 KB, required by Drive resumable uploads)
 
-  var S = { token: null, user: null, statuses: [], orgs: [], cases: null, cur: null, thumbs: {}, blobs: {} };
+  var S = { token: null, user: null, statuses: [], orgs: [], cases: null, cur: null, thumbs: {}, blobs: {}, caseCache: {} };
   var ROLE = { admin: 'أدمن', staff: 'موظف', org: 'جهة' };
   var PROSTHESIS = ['فوق الركبة', 'تحت الركبة', 'طرف علوي', 'أخرى'];
   var METHODS = [['cash', 'كاش'], ['card', 'فيزا / كارت'], ['transfer', 'InstaPay / تحويل بنكي'], ['wallet', 'محفظة إلكترونية']];
@@ -97,12 +97,30 @@
     }
     S.token = store.get('qudra_token');
     if (!S.token) return renderLogin();
+    var saved = null;
+    try { saved = JSON.parse(store.get('qudra_me') || 'null'); } catch (e) { saved = null; }
+    if (saved && saved.user) {
+      // open straight away from the saved session, and check it with the server in the background
+      applyMe(saved);
+      window.addEventListener('hashchange', route);
+      route();
+      api('me').then(function (d) { applyMe(d); }).catch(function () { /* api() handles expired sessions */ });
+      return;
+    }
     $('#app').innerHTML = '<div class="spinner"></div>';
     api('me').then(function (d) {
-      S.user = d.user; S.statuses = d.statuses; S.orgs = d.orgs;
+      applyMe(d);
       window.addEventListener('hashchange', route);
       route();
     }).catch(function () { renderLogin(); });
+  }
+
+  function applyMe(d) {
+    S.user = d.user; S.statuses = d.statuses; S.orgs = d.orgs;
+    store.set('qudra_me', JSON.stringify({ user: d.user, statuses: d.statuses, orgs: d.orgs }));
+    if (!S.cases) {
+      try { S.cases = JSON.parse(store.get('qudra_cases_' + d.user.id) || 'null'); } catch (e) { S.cases = null; }
+    }
   }
 
   function renderLogin() {
@@ -122,8 +140,9 @@
       e.preventDefault();
       var btn = $('#lf button'); btn.disabled = true; $('#lerr').textContent = '';
       api('login', { username: this.username.value, password: this.password.value }).then(function (d) {
-        S.token = d.token; S.user = d.user; S.statuses = d.statuses; S.orgs = d.orgs;
+        S.token = d.token; S.cases = null;
         store.set('qudra_token', d.token);
+        applyMe(d);
         window.addEventListener('hashchange', route);
         if (!location.hash) location.hash = '#/cases'; else route();
       }).catch(function (err) { $('#lerr').textContent = err.message; btn.disabled = false; });
@@ -131,8 +150,9 @@
   }
 
   function logoutLocal() {
-    store.del('qudra_token');
-    S.cases = null; S.cur = null; S.thumbs = {}; S.blobs = {};
+    if (S.user) store.del('qudra_cases_' + S.user.id);
+    store.del('qudra_token'); store.del('qudra_me');
+    S.cases = null; S.cur = null; S.thumbs = {}; S.blobs = {}; S.caseCache = {};
     renderLogin();
   }
 
@@ -218,7 +238,12 @@
     }
     $('#q').oninput = function () { listState.q = this.value; drawList(); };
     if (S.cases) drawList();
-    api('listCases').then(function (c) { S.cases = c; drawList(); }).catch(function (e) { $('#list').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+    api('listCases').then(function (c) { setCases(c); drawList(); }).catch(function (e) { $('#list').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  function setCases(c) {
+    S.cases = c;
+    if (S.user) store.set('qudra_cases_' + S.user.id, JSON.stringify(c));
   }
 
   function drawList() {
@@ -279,7 +304,7 @@
           var f = { id: c.id };
           $$('[name]', body).forEach(function (i) { f[i.name] = i.value; });
           return api('saveCase', { case: f }).then(function (d) {
-            S.cur = d; S.cases = null;
+            S.cur = d; S.caseCache[d.case.id] = d; S.cases = null;
             toast(c.id ? 'اتحفظ' : 'اتسجلت الحالة واتعملها فولدر ' + d.case.fileNo);
             if (c.id) drawCase(); else location.hash = '#/case/' + d.case.id;
           });
@@ -293,14 +318,23 @@
 
   function viewCase(id, tab) {
     var main = shell('cases');
-    if (S.cur && S.cur.case.id === id) { drawCase(tab); }
-    else main.innerHTML = '<div class="spinner"></div>';
+    if (!(S.cur && S.cur.case.id === id) && S.caseCache[id]) S.cur = S.caseCache[id];
+    var shown = !!(S.cur && S.cur.case.id === id);
+    if (shown) drawCase(tab);
+    else {
+      var li = (S.cases || []).filter(function (c) { return c.id === id; })[0];
+      main.innerHTML = li ? '<div class="case-head"><button class="back" onclick="location.hash=\'#/cases\'">→</button>' + folderSvg() +
+        '<div class="t"><h1>' + esc(li.name) + '</h1><div class="fno"><span class="ltr">' + esc(li.fileNo) + '</span></div></div>' + chip(li.status) + '</div><div class="spinner"></div>'
+        : '<div class="spinner"></div>';
+    }
+    var before = shown ? JSON.stringify(S.cur) : '';
     api('getCase', { id: id }).then(function (d) {
+      S.caseCache[id] = d;
       if (!$('#main') || (location.hash.indexOf('#/case/' + id) !== 0)) return;
-      var same = S.cur && S.cur.case.id === id;
       S.cur = d;
-      if (!same || !$('#casePage')) drawCase(tab);
-      else refreshCaseParts();
+      // redraw only when something changed, and never while the user is typing
+      if (!shown) drawCase(tab);
+      else if (JSON.stringify(d) !== before && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) refreshCaseParts();
     }).catch(function (e) { main.innerHTML = '<div class="empty">' + esc(e.message) + '<br><br><a href="#/cases">رجوع للحالات</a></div>'; });
   }
 
@@ -365,7 +399,7 @@
     if (isStaff()) $('#ss').onclick = function () {
       var btn = this; btn.disabled = true;
       api('setStatus', { id: c.id, status: $('#ns').value, note: $('#nn').value }).then(function (nd) {
-        S.cur = nd; S.cases = null; toast('اتحدثت الحالة'); drawCase('status');
+        S.cur = nd; S.caseCache[nd.case.id] = nd; S.cases = null; toast('اتحدثت الحالة'); drawCase('status');
       }).catch(function (e) { toast(e.message, true); btn.disabled = false; });
     };
   }
@@ -662,7 +696,7 @@
   function viewDoc(caseId, newType, docId) {
     var main = shell('cases');
     main.innerHTML = '<div class="spinner"></div>';
-    var pCase = S.cur && S.cur.case.id === caseId ? Promise.resolve(S.cur) : api('getCase', { id: caseId });
+    var pCase = S.cur && S.cur.case.id === caseId ? Promise.resolve(S.cur) : S.caseCache[caseId] ? Promise.resolve(S.caseCache[caseId]) : api('getCase', { id: caseId });
     Promise.all([pCase, docId ? api('getDoc', { id: docId }) : Promise.resolve(null)]).then(function (r) {
       S.cur = r[0];
       var doc = r[1];
@@ -689,6 +723,7 @@
       (st.id ? '' : '<p class="muted small" style="text-align:center">' + (st.type === 'receipt' ? 'رقم الإيصال' : st.type === 'warranty' ? 'رقم الكارت' : 'رقم الملف') + ' بيظهر بعد الحفظ</p>') + '</div></div>';
 
     $('#bk').onclick = function () { location.hash = '#/case/' + st.caseId + '/docs'; };
+    setTimeout(function () { ensurePdfLibs().catch(function () { /* retried on use */ }); }, 800);
     var panel = $('#fp');
     panel.appendChild(buildInputs(st, ro));
 
@@ -860,9 +895,29 @@
     return waitImages(root).then(function () { window.print(); });
   }
 
+  var pdfLibs = null;
+  function loadScript(src) {
+    return new Promise(function (res, rej) {
+      var sc = document.createElement('script'); sc.src = src; sc.onload = res;
+      sc.onerror = function () { rej(new Error('مكتبة الـ PDF متحملتش، اتأكد من النت')); };
+      document.head.appendChild(sc);
+    });
+  }
+  function ensurePdfLibs() {
+    if (window.html2canvas && window.jspdf) return Promise.resolve();
+    if (!pdfLibs) pdfLibs = Promise.all([
+      loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'),
+      loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js')
+    ]).catch(function (e) { pdfLibs = null; throw e; });
+    return pdfLibs;
+  }
+
   function makePdf(type, values) {
+    return ensurePdfLibs().then(function () { return makePdfNow(type, values); });
+  }
+
+  function makePdfNow(type, values) {
     var form = F.FORMS[type];
-    if (!window.html2canvas || !window.jspdf) return Promise.reject(new Error('مكتبة الـ PDF متحملتش، اتأكد من النت'));
     var holder = h('<div style="position:fixed;left:-30000px;top:0;direction:rtl"></div>');
     document.body.appendChild(holder);
     var pages = form.pages.map(function (p) { var el = F.renderPage(p, values, 2); holder.appendChild(el); return el; });
