@@ -1,0 +1,1013 @@
+/* Qudra Cases — front end */
+(function () {
+  'use strict';
+
+  var F = window.QudraForms;
+  var CFG = window.QUDRA_CONFIG || {};
+  var CHUNK = 4 * 1024 * 1024; // 4 MB (multiple of 256 KB, required by Drive resumable uploads)
+
+  var S = { token: null, user: null, statuses: [], orgs: [], cases: null, cur: null, thumbs: {}, blobs: {} };
+  var ROLE = { admin: 'أدمن', staff: 'موظف', org: 'جهة' };
+  var PROSTHESIS = ['فوق الركبة', 'تحت الركبة', 'طرف علوي', 'أخرى'];
+  var METHODS = [['cash', 'كاش'], ['card', 'فيزا / كارت'], ['transfer', 'InstaPay / تحويل بنكي'], ['wallet', 'محفظة إلكترونية']];
+  var COMPONENTS = ['السوكت', 'الركبة', 'القدم', 'اللاينر', 'الوصلات والمواسير', 'أخرى'];
+  var DOC_ICON = { delivery: '📋', warranty: '🛡️', receipt: '🧾' };
+
+  /* ======================= utils ======================= */
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function h(html) { var t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
+    del: function (k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+  };
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function todayISO() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function fmtDT(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d)) return iso;
+    var hh = d.getHours(), ap = hh >= 12 ? 'م' : 'ص';
+    hh = hh % 12 || 12;
+    return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ' · ' + hh + ':' + pad(d.getMinutes()) + ' ' + ap;
+  }
+  function fmtDay(iso) { var d = new Date(iso); return isNaN(d) ? '' : pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear(); }
+  function fmtSize(b) {
+    b = Number(b) || 0;
+    if (b < 1024 * 1024) return Math.max(1, Math.round(b / 1024)) + ' KB';
+    if (b < 1024 * 1024 * 1024) return (b / 1048576).toFixed(1) + ' MB';
+    return (b / 1073741824).toFixed(2) + ' GB';
+  }
+  function statusIdx(s) { return Math.max(0, S.statuses.indexOf(s)); }
+  function chip(s) { return '<span class="chip s' + statusIdx(s) + '">' + esc(s) + '</span>'; }
+  function isStaff() { return S.user && (S.user.role === 'admin' || S.user.role === 'staff'); }
+  function isAdmin() { return S.user && S.user.role === 'admin'; }
+  function orgName(id) { var o = S.orgs.filter(function (x) { return x.id === id; })[0]; return o ? o.name : ''; }
+  function getPath(o, p) { return p.split('.').reduce(function (a, k) { return a == null ? undefined : a[k]; }, o); }
+  function setPath(o, p, v) {
+    var ks = p.split('.'), last = ks.pop();
+    var t = ks.reduce(function (a, k) { if (a[k] == null) a[k] = {}; return a[k]; }, o);
+    t[last] = v;
+  }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  var toastTimer;
+  function toast(msg, bad) {
+    var t = $('#toast');
+    t.textContent = msg;
+    t.className = 'show' + (bad ? ' bad' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = ''; }, bad ? 4500 : 2600);
+  }
+
+  /* ======================= API ======================= */
+
+  function api(action, payload) {
+    var body = Object.assign({ action: action, token: S.token }, payload || {});
+    var p = window.MOCK_API
+      ? window.MOCK_API(body)
+      : fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+        .then(function (r) { return r.json(); });
+    return p.then(function (j) {
+      if (!j.ok) {
+        if (j.error === 'auth' && action !== 'login') { logoutLocal(); toast(j.message || 'سجّل دخول تاني', true); }
+        var e = new Error(j.message || j.error); e.code = j.error; throw e;
+      }
+      return j.data;
+    }, function (e) {
+      if (e && e.code) throw e;
+      throw new Error('مفيش اتصال بالسيرفر. اتأكد من النت وجرب تاني.');
+    });
+  }
+
+  /* ======================= boot / auth ======================= */
+
+  function boot() {
+    if (!window.MOCK_API && (!CFG.API_URL || CFG.API_URL.indexOf('PASTE_') === 0)) {
+      $('#app').innerHTML = '<div class="login-wrap"><div class="login"><img class="logo" src="assets/logo.png" alt="qudra">' +
+        '<p class="sub">لسه محتاج تحط لينك الـ Apps Script في ملف <b class="ltr">config.js</b></p></div></div>';
+      return;
+    }
+    S.token = store.get('qudra_token');
+    if (!S.token) return renderLogin();
+    $('#app').innerHTML = '<div class="spinner"></div>';
+    api('me').then(function (d) {
+      S.user = d.user; S.statuses = d.statuses; S.orgs = d.orgs;
+      window.addEventListener('hashchange', route);
+      route();
+    }).catch(function () { renderLogin(); });
+  }
+
+  function renderLogin() {
+    S.token = null; S.user = null;
+    window.removeEventListener('hashchange', route);
+    $('#app').innerHTML =
+      '<div class="login-wrap"><div class="login">' +
+      '<img class="logo" src="assets/logo.png" alt="qudra">' +
+      '<div class="sub">ملفات الحالات · مركز قدرة للأطراف الصناعية</div>' +
+      '<form id="lf" autocomplete="on">' +
+      '<label class="f"><span>اسم المستخدم</span><input class="i ltr" name="username" autocomplete="username" autocapitalize="none" required></label>' +
+      '<label class="f"><span>الباسورد</span><input class="i ltr" type="password" name="password" autocomplete="current-password" required></label>' +
+      '<div class="err" id="lerr"></div>' +
+      '<button class="btn primary" type="submit">دخول</button>' +
+      '</form></div></div>';
+    $('#lf').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var btn = $('#lf button'); btn.disabled = true; $('#lerr').textContent = '';
+      api('login', { username: this.username.value, password: this.password.value }).then(function (d) {
+        S.token = d.token; S.user = d.user; S.statuses = d.statuses; S.orgs = d.orgs;
+        store.set('qudra_token', d.token);
+        window.addEventListener('hashchange', route);
+        if (!location.hash) location.hash = '#/cases'; else route();
+      }).catch(function (err) { $('#lerr').textContent = err.message; btn.disabled = false; });
+    });
+  }
+
+  function logoutLocal() {
+    store.del('qudra_token');
+    S.cases = null; S.cur = null; S.thumbs = {}; S.blobs = {};
+    renderLogin();
+  }
+
+  function logout() {
+    api('logout').catch(function () { /* ignore */ });
+    logoutLocal();
+  }
+
+  /* ======================= shell / router ======================= */
+
+  function shell(active) {
+    var nav = [['cases', '#/cases', 'الحالات']];
+    if (isAdmin()) nav.push(['orgs', '#/orgs', 'الجهات'], ['users', '#/users', 'المستخدمين'], ['settings', '#/settings', 'الإعدادات']);
+    nav.push(['account', '#/account', 'حسابي']);
+    var who = esc(S.user.name) + (S.user.role === 'org' ? ' · <span class="org">' + esc(orgName(S.user.orgId)) + '</span>' : ' · ' + ROLE[S.user.role]);
+    $('#app').innerHTML =
+      '<header class="topbar"><a href="#/cases"><img class="logo" src="assets/logo-white.png" alt="qudra"></a>' +
+      '<nav>' + nav.map(function (n) { return '<a href="' + n[1] + '"' + (n[0] === active ? ' class="on"' : '') + '>' + n[2] + '</a>'; }).join('') + '</nav>' +
+      '<div class="who"><span>' + who + '</span><button id="lo">خروج</button></div></header><main id="main"></main>';
+    $('#lo').onclick = logout;
+    return $('#main');
+  }
+
+  function route() {
+    if (!S.user) return;
+    closeModal();
+    var parts = (location.hash || '#/cases').replace(/^#\/?/, '').split('/');
+    var p0 = parts[0];
+    if (p0 === 'case' && parts[1]) {
+      if (parts[2] === 'new' && parts[3]) return viewDoc(parts[1], parts[3], null);
+      if (parts[2] === 'doc' && parts[3]) return viewDoc(parts[1], null, parts[3]);
+      return viewCase(parts[1], parts[2] || 'status');
+    }
+    if (p0 === 'orgs' && isAdmin()) return viewOrgs();
+    if (p0 === 'users' && isAdmin()) return viewUsers();
+    if (p0 === 'settings' && isAdmin()) return viewSettings();
+    if (p0 === 'account') return viewAccount();
+    return viewCases();
+  }
+
+  /* ======================= modal ======================= */
+
+  function openModal(title, body, buttons) {
+    closeModal();
+    var bg = h('<div class="modal-bg"><div class="modal"><h2>' + esc(title) + '</h2><div class="mb"></div><div class="err"></div><div class="row mbtns"></div></div></div>');
+    $('.mb', bg).appendChild(typeof body === 'string' ? h('<div>' + body + '</div>') : body);
+    (buttons || []).forEach(function (b) {
+      var el = h('<button class="btn ' + (b.cls || '') + '">' + esc(b.label) + '</button>');
+      el.onclick = function () {
+        if (!b.onClick) return closeModal();
+        $('.err', bg).textContent = '';
+        el.disabled = true;
+        Promise.resolve(b.onClick(bg)).then(function (r) { if (r !== false) closeModal(); else el.disabled = false; })
+          .catch(function (e) { $('.err', bg).textContent = e.message; el.disabled = false; });
+      };
+      $('.mbtns', bg).appendChild(el);
+    });
+    bg.addEventListener('mousedown', function (e) { if (e.target === bg) closeModal(); });
+    document.body.appendChild(bg);
+    var first = $('input,select,textarea', bg); if (first) first.focus();
+    return bg;
+  }
+  function closeModal() { $$('.modal-bg').forEach(function (m) { m.remove(); }); }
+
+  /* ======================= cases list ======================= */
+
+  var listState = { q: '', status: '', org: '' };
+
+  function viewCases() {
+    var main = shell('cases');
+    main.innerHTML =
+      '<div class="row"><h1>الحالات</h1><span class="spacer"></span>' +
+      (isStaff() ? '<button class="btn primary" id="newCase">+ حالة جديدة</button>' : '') + '</div>' +
+      '<div class="toolbar">' +
+      '<input class="i search" id="q" placeholder="بحث بالاسم أو التليفون أو رقم الملف أو الرقم القومي" value="' + esc(listState.q) + '">' +
+      (isStaff() ? '<select class="i" id="fo"><option value="">كل الجهات</option><option value="-">بدون جهة</option>' +
+        S.orgs.map(function (o) { return '<option value="' + esc(o.id) + '"' + (listState.org === o.id ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('') + '</select>' : '') +
+      '</div><div class="stats" id="stats"></div><div id="list" style="margin-top:14px"><div class="spinner"></div></div>';
+    if (isStaff()) {
+      $('#newCase').onclick = function () { caseModal(null); };
+      $('#fo').value = listState.org;
+      $('#fo').onchange = function () { listState.org = this.value; drawList(); };
+    }
+    $('#q').oninput = function () { listState.q = this.value; drawList(); };
+    if (S.cases) drawList();
+    api('listCases').then(function (c) { S.cases = c; drawList(); }).catch(function (e) { $('#list').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  function drawList() {
+    if (!S.cases || !$('#list')) return;
+    var q = listState.q.trim().toLowerCase();
+    var base = S.cases.filter(function (c) {
+      if (listState.org === '-' && c.orgId) return false;
+      if (listState.org && listState.org !== '-' && c.orgId !== listState.org) return false;
+      if (!q) return true;
+      return [c.name, c.phone, c.fileNo, c.nationalId, c.orgName, c.guardian].join(' ').toLowerCase().indexOf(q) >= 0;
+    });
+    var counts = {};
+    base.forEach(function (c) { counts[c.status] = (counts[c.status] || 0) + 1; });
+    $('#stats').innerHTML = '<button data-s="" class="' + (listState.status ? '' : 'on') + '">الكل<b>' + base.length + '</b></button>' +
+      S.statuses.map(function (s) {
+        return '<button data-s="' + esc(s) + '" class="' + (listState.status === s ? 'on' : '') + '">' + esc(s) + '<b>' + (counts[s] || 0) + '</b></button>';
+      }).join('');
+    $$('#stats button').forEach(function (b) { b.onclick = function () { listState.status = b.dataset.s; drawList(); }; });
+
+    var rows = base.filter(function (c) { return !listState.status || c.status === listState.status; });
+    if (!rows.length) {
+      $('#list').innerHTML = '<div class="empty">' + (S.cases.length ? 'مفيش حالات بالبحث ده' : 'لسه مفيش حالات متسجلة') + '</div>';
+      return;
+    }
+    $('#list').innerHTML = '<div class="cases">' + rows.map(function (c) {
+      return '<div class="case-card" data-id="' + esc(c.id) + '">' +
+        '<div class="top">' + folderSvg() + '<div style="flex:1;min-width:0"><div class="nm">' + esc(c.name) + '</div><div class="fno">' + esc(c.fileNo) + '</div></div>' + chip(c.status) + '</div>' +
+        '<div class="meta">' + (c.phone ? '<span class="ltr">' + esc(c.phone) + '</span>' : '') +
+        (c.orgName ? '<span class="chip org">' + esc(c.orgName) + '</span>' : '') +
+        (c.prosthesisType ? '<span>· ' + esc(c.prosthesisType) + '</span>' : '') + '</div>' +
+        '<div class="meta small">آخر تحديث: ' + esc(fmtDT(c.updatedAt)) + '</div></div>';
+    }).join('') + '</div>';
+    $$('.case-card').forEach(function (el) { el.onclick = function () { location.hash = '#/case/' + el.dataset.id; }; });
+  }
+
+  function folderSvg() {
+    return '<svg class="folder-ico" viewBox="0 0 34 28"><path d="M2 5a3 3 0 0 1 3-3h8l3 3h13a3 3 0 0 1 3 3v15a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3z" fill="#00dfbe"/><path d="M2 10h30v13a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3z" fill="#3370e7"/></svg>';
+  }
+
+  function caseModal(c) {
+    c = c || {};
+    var orgOpts = '<option value="">بدون جهة (عميل مباشر)</option>' + S.orgs.filter(function (o) { return o.active || o.id === c.orgId; })
+      .map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.name) + '</option>'; }).join('');
+    var body = h('<div style="display:grid;gap:12px">' +
+      '<label class="f"><span>اسم العميل *</span><input class="i" name="name"></label>' +
+      '<div class="grid2"><label class="f"><span>رقم التليفون</span><input class="i ltr" name="phone" inputmode="tel"></label>' +
+      '<label class="f"><span>الرقم القومي</span><input class="i ltr" name="nationalId" inputmode="numeric"></label></div>' +
+      '<label class="f"><span>ولي الأمر (لو موجود)</span><input class="i" name="guardian"></label>' +
+      '<div class="grid2"><label class="f"><span>الجهة</span><select class="i" name="orgId">' + orgOpts + '</select></label>' +
+      '<label class="f"><span>نوع الطرف</span><select class="i" name="prosthesisType"><option value="">—</option>' +
+      PROSTHESIS.map(function (p) { return '<option>' + p + '</option>'; }).join('') + '</select></label></div>' +
+      (c.id ? '' : '<label class="f"><span>الحالة</span><select class="i" name="status">' + S.statuses.map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('') + '</select></label>') +
+      '<label class="f"><span>ملاحظات</span><textarea class="i" name="notes"></textarea></label></div>');
+    ['name', 'phone', 'nationalId', 'guardian', 'orgId', 'prosthesisType', 'notes'].forEach(function (k) { if (c[k] != null) $('[name=' + k + ']', body).value = c[k]; });
+    openModal(c.id ? 'تعديل بيانات الحالة' : 'حالة جديدة', body, [
+      {
+        label: c.id ? 'حفظ' : 'تسجيل الحالة', cls: 'primary', onClick: function () {
+          var f = { id: c.id };
+          $$('[name]', body).forEach(function (i) { f[i.name] = i.value; });
+          return api('saveCase', { case: f }).then(function (d) {
+            S.cur = d; S.cases = null;
+            toast(c.id ? 'اتحفظ' : 'اتسجلت الحالة واتعملها فولدر ' + d.case.fileNo);
+            if (c.id) drawCase(); else location.hash = '#/case/' + d.case.id;
+          });
+        }
+      },
+      { label: 'إلغاء' }
+    ]);
+  }
+
+  /* ======================= case page ======================= */
+
+  function viewCase(id, tab) {
+    var main = shell('cases');
+    if (S.cur && S.cur.case.id === id) { drawCase(tab); }
+    else main.innerHTML = '<div class="spinner"></div>';
+    api('getCase', { id: id }).then(function (d) {
+      if (!$('#main') || (location.hash.indexOf('#/case/' + id) !== 0)) return;
+      var same = S.cur && S.cur.case.id === id;
+      S.cur = d;
+      if (!same || !$('#casePage')) drawCase(tab);
+      else refreshCaseParts();
+    }).catch(function (e) { main.innerHTML = '<div class="empty">' + esc(e.message) + '<br><br><a href="#/cases">رجوع للحالات</a></div>'; });
+  }
+
+  function currentTab() { var p = location.hash.split('/'); return p[3] || 'status'; }
+
+  function drawCase(tab) {
+    tab = tab || currentTab();
+    var d = S.cur, c = d.case;
+    var main = $('#main');
+    main.innerHTML =
+      '<div id="casePage"><div class="case-head">' +
+      '<button class="back" onclick="location.hash=\'#/cases\'" title="رجوع">→</button>' + folderSvg() +
+      '<div class="t"><h1>' + esc(c.name) + '</h1><div class="fno"><span class="ltr">' + esc(c.fileNo) + '</span>' +
+      (c.orgName ? ' · ' + esc(c.orgName) : '') + '</div></div>' + chip(c.status) +
+      (isStaff() ? '<button class="btn sm" id="editCase">تعديل البيانات</button>' : '') +
+      (isAdmin() ? '<button class="btn sm danger" id="delCase">مسح</button>' : '') + '</div>' +
+      '<div class="tabs" id="tabs"></div><div id="tabBody"></div></div>';
+    if (isStaff()) $('#editCase').onclick = function () { caseModal(c); };
+    if (isAdmin()) $('#delCase').onclick = function () {
+      openModal('مسح الحالة', '<p>هتتمسح الحالة <b>' + esc(c.name) + '</b> وكل بياناتها، والفولدر بتاعها هيروح سلة المهملات في Drive. متأكد؟</p>', [
+        { label: 'أيوه امسح', cls: 'primary', onClick: function () { return api('deleteCase', { id: c.id }).then(function () { S.cases = null; S.cur = null; toast('اتمسحت'); location.hash = '#/cases'; }); } },
+        { label: 'لأ' }
+      ]);
+    };
+    drawTabs(tab);
+  }
+
+  function drawTabs(tab) {
+    var d = S.cur;
+    var tabs = [['status', 'الحالة والبيانات', null], ['media', 'الصور والفيديوهات', d.media.length], ['docs', 'النماذج', d.docs.length]];
+    $('#tabs').innerHTML = tabs.map(function (t) {
+      return '<button data-t="' + t[0] + '" class="' + (t[0] === tab ? 'on' : '') + '">' + t[1] + (t[2] != null ? '<span class="n">' + t[2] + '</span>' : '') + '</button>';
+    }).join('');
+    $$('#tabs button').forEach(function (b) {
+      b.onclick = function () { history.replaceState(null, '', '#/case/' + d.case.id + '/' + b.dataset.t); drawTabs(b.dataset.t); };
+    });
+    var body = $('#tabBody');
+    if (tab === 'media') drawMedia(body);
+    else if (tab === 'docs') drawDocs(body);
+    else drawStatus(body);
+  }
+
+  function refreshCaseParts() { if ($('#casePage')) drawCase(currentTab()); }
+
+  function drawStatus(body) {
+    var d = S.cur, c = d.case, ci = statusIdx(c.status);
+    var info = [['رقم الملف', c.fileNo, 1], ['رقم التليفون', c.phone, 1], ['الرقم القومي', c.nationalId, 1], ['ولي الأمر', c.guardian],
+      ['الجهة', c.orgName || 'بدون جهة'], ['نوع الطرف', c.prosthesisType], ['تاريخ التسجيل', fmtDT(c.createdAt)]];
+    body.innerHTML =
+      '<div class="card" style="margin-bottom:16px"><div class="status-track">' + S.statuses.map(function (s, i) {
+        return '<div class="st ' + (i < ci ? 'done' : i === ci ? 'cur' : '') + '"><span class="dot"></span>' + esc(s) + '</div>';
+      }).join('') + '</div>' +
+      (isStaff() ? '<div class="row"><select class="i" id="ns" style="width:auto">' + S.statuses.map(function (s) {
+        return '<option' + (s === c.status ? ' selected' : '') + '>' + esc(s) + '</option>';
+      }).join('') + '</select><input class="i" id="nn" placeholder="ملاحظة (اختياري)" style="flex:1;min-width:180px"><button class="btn primary" id="ss">تحديث الحالة</button></div>' : '') +
+      '</div><div class="two-col"><div class="card"><h2>بيانات العميل</h2><div class="grid2">' + info.map(function (r) {
+        return '<div><div class="muted small">' + r[0] + '</div><div' + (r[2] ? ' class="ltr" style="text-align:right"' : '') + '>' + (esc(r[1]) || '—') + '</div></div>';
+      }).join('') + '</div>' + (c.notes ? '<div style="margin-top:14px"><div class="muted small">ملاحظات</div><div style="white-space:pre-wrap">' + esc(c.notes) + '</div></div>' : '') +
+      '</div><div class="card"><h2>سجل الحالة</h2><ul class="log">' + d.log.map(function (l) {
+        return '<li>' + chip(l.status) + '<div style="flex:1">' + (l.note ? esc(l.note) : '') + '<div class="when">' + esc(fmtDT(l.at)) + (l.by ? ' · ' + esc(l.by) : '') + '</div></div></li>';
+      }).join('') + '</ul></div></div>';
+    if (isStaff()) $('#ss').onclick = function () {
+      var btn = this; btn.disabled = true;
+      api('setStatus', { id: c.id, status: $('#ns').value, note: $('#nn').value }).then(function (nd) {
+        S.cur = nd; S.cases = null; toast('اتحدثت الحالة'); drawCase('status');
+      }).catch(function (e) { toast(e.message, true); btn.disabled = false; });
+    };
+  }
+
+  /* ======================= media ======================= */
+
+  var uploading = [];
+
+  function drawMedia(body) {
+    var d = S.cur;
+    body.innerHTML = (isStaff() ?
+      '<label class="dropzone" id="dz"><input type="file" id="fi" multiple accept="image/*,video/*,application/pdf" hidden>' +
+      '<div style="font-size:28px">⬆️</div><b>ارفع صور أو فيديوهات</b><div class="small">اسحب الملفات هنا أو دوس للاختيار — من الموبايل تقدر تصور على طول</div></label>' : '') +
+      '<div class="uploads" id="ups"></div><div id="mg"></div>';
+    if (isStaff()) {
+      var dz = $('#dz');
+      $('#fi').onchange = function () { queueUploads(Array.prototype.slice.call(this.files)); this.value = ''; };
+      ['dragenter', 'dragover'].forEach(function (ev) { dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.add('over'); }); });
+      ['dragleave', 'drop'].forEach(function (ev) { dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.remove('over'); }); });
+      dz.addEventListener('drop', function (e) { queueUploads(Array.prototype.slice.call(e.dataTransfer.files)); });
+    }
+    uploading.filter(function (u) { return u.caseId === d.case.id; }).forEach(function (u) { $('#ups').appendChild(u.el); });
+    drawMediaGrid();
+  }
+
+  function drawMediaGrid() {
+    var mg = $('#mg'); if (!mg) return;
+    var media = S.cur.media;
+    if (!media.length) { mg.innerHTML = '<div class="empty">لسه مفيش صور أو فيديوهات في الفولدر ده</div>'; return; }
+    var groups = {}, order = [];
+    media.forEach(function (m) { var k = fmtDay(m.at); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(m); });
+    mg.innerHTML = order.map(function (k) {
+      return '<div class="mday">' + esc(k) + '</div><div class="media-grid">' + groups[k].map(function (m) {
+        var isV = /^video\//.test(m.mime), isP = m.mime === 'application/pdf';
+        var th = S.thumbs[m.fileId];
+        return '<div class="mitem" data-id="' + esc(m.id) + '">' +
+          (th ? '<img src="' + th + '" alt="">' : '<div class="ph">' + (isV ? '🎬' : isP ? '📄' : '🖼️') + '</div>') +
+          (isV ? '<div class="play"><span>▶</span></div>' : '') +
+          '<div class="cap">' + esc(m.name) + '</div></div>';
+      }).join('') + '</div>';
+    }).join('');
+    $$('.mitem', mg).forEach(function (el) {
+      el.onclick = function () { openViewer(S.cur.media.filter(function (m) { return m.id === el.dataset.id; })[0]); };
+    });
+    loadThumbs();
+  }
+
+  var thumbBusy = false, thumbTried = {};
+  function loadThumbs() {
+    if (thumbBusy || !S.cur) return;
+    var need = S.cur.media.filter(function (m) { return !S.thumbs[m.fileId] && !thumbTried[m.fileId] && /^(image|video)\//.test(m.mime); })
+      .slice(0, 20).map(function (m) { return m.fileId; });
+    if (!need.length) return;
+    thumbBusy = true;
+    var caseId = S.cur.case.id;
+    need.forEach(function (id) { thumbTried[id] = true; });
+    api('thumbs', { caseId: caseId, fileIds: need }).then(function (map) {
+      thumbBusy = false;
+      Object.keys(map || {}).forEach(function (k) { S.thumbs[k] = map[k]; });
+      if (S.cur && S.cur.case.id === caseId) { drawMediaGrid(); }
+    }).catch(function () { thumbBusy = false; });
+  }
+
+  function queueUploads(files) {
+    var caseId = S.cur.case.id;
+    files.forEach(function (file) {
+      var u = { caseId: caseId, file: file, el: h('<div class="up"><div class="row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(file.name) +
+        '</span><span class="muted st">في الانتظار · ' + fmtSize(file.size) + '</span></div><div class="bar"><i></i></div></div>') };
+      uploading.push(u);
+      var ups = $('#ups'); if (ups && S.cur && S.cur.case.id === caseId) ups.appendChild(u.el);
+    });
+    pumpUploads();
+  }
+
+  var pumping = false;
+  function pumpUploads() {
+    if (pumping) return;
+    var u = uploading.filter(function (x) { return !x.started; })[0];
+    if (!u) return;
+    pumping = true; u.started = true;
+    uploadOne(u).then(function () { pumping = false; pumpUploads(); }, function () { pumping = false; pumpUploads(); });
+  }
+
+  function readB64(blob) {
+    return new Promise(function (res, rej) {
+      var r = new FileReader();
+      r.onload = function () { res(String(r.result).split(',')[1] || ''); };
+      r.onerror = function () { rej(r.error); };
+      r.readAsDataURL(blob);
+    });
+  }
+
+  function uploadOne(u) {
+    var file = u.file, st = $('.st', u.el), bar = $('.bar i', u.el);
+    var mime = file.type || 'application/octet-stream';
+    st.textContent = 'بيترفع… 0%';
+    return api('uploadInit', { caseId: u.caseId, name: file.name, mime: mime, size: file.size }).then(function (r) {
+      var start = 0;
+      function next() {
+        var end = Math.min(file.size, start + CHUNK);
+        return readB64(file.slice(start, end)).then(function (b64) {
+          return retry(function () { return api('uploadChunk', { uploadId: r.uploadId, start: start, b64: b64 }); }, 3);
+        }).then(function (res) {
+          start = end;
+          var pct = Math.round(start / file.size * 100);
+          bar.style.width = pct + '%'; st.textContent = 'بيترفع… ' + pct + '%';
+          if (res.done) return res.media;
+          return next();
+        });
+      }
+      return next();
+    }).then(function (media) {
+      st.textContent = 'اترفع ✓';
+      if (/^image\//.test(mime)) {
+        makeLocalThumb(file).then(function (t) { if (t) { S.thumbs[media.fileId] = t; drawMediaGrid(); } });
+      }
+      if (S.cur && S.cur.case.id === u.caseId) {
+        S.cur.media.unshift(media);
+        drawMediaGrid();
+        var n = $('#tabs button[data-t=media] .n'); if (n) n.textContent = S.cur.media.length;
+      }
+      S.cases = null;
+      setTimeout(function () { u.el.remove(); uploading.splice(uploading.indexOf(u), 1); }, 2500);
+    }).catch(function (e) {
+      u.el.classList.add('err'); st.textContent = 'فشل: ' + e.message;
+      var again = h('<button class="btn sm" style="margin-top:6px">جرب تاني</button>');
+      again.onclick = function () { again.remove(); u.el.classList.remove('err'); u.started = false; bar.style.width = '0'; pumpUploads(); };
+      u.el.appendChild(again);
+      throw e;
+    });
+  }
+
+  function retry(fn, n) {
+    return fn().catch(function (e) {
+      if (n <= 1 || e.code === 'upload_expired' || e.code === 'forbidden') throw e;
+      return new Promise(function (r) { setTimeout(r, 1500); }).then(function () { return retry(fn, n - 1); });
+    });
+  }
+
+  function makeLocalThumb(file) {
+    return new Promise(function (res) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var s = 320 / Math.max(img.width, img.height), cv = document.createElement('canvas');
+        cv.width = Math.round(img.width * Math.min(1, s)); cv.height = Math.round(img.height * Math.min(1, s));
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(url); res(cv.toDataURL('image/jpeg', .8));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); res(null); };
+      img.src = url;
+    });
+  }
+
+  function downloadDriveFile(fileId, onProgress) {
+    if (S.blobs[fileId]) return Promise.resolve(S.blobs[fileId]);
+    var parts = [], mime = 'application/octet-stream', total = 0, start = 0;
+    function next() {
+      return retry(function () { return api('fileChunk', { fileId: fileId, start: start, length: CHUNK }); }, 3).then(function (r) {
+        mime = r.mime || mime; total = r.total;
+        var bin = atob(r.b64), arr = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        parts.push(arr); start += arr.length;
+        if (onProgress) onProgress(total ? start / total : 1);
+        if (arr.length && start < total) return next();
+        var blob = new Blob(parts, { type: mime });
+        S.blobs[fileId] = blob;
+        return blob;
+      });
+    }
+    return next();
+  }
+
+  function openViewer(m) {
+    if (!m) return;
+    var v = h('<div class="viewer"><div class="vbar"><span class="nm">' + esc(m.name) + ' · ' + fmtSize(m.size) + '</span>' +
+      '<a class="dl hidden" download="' + esc(m.name) + '">تحميل</a>' +
+      (isAdmin() ? '<button class="del">مسح</button>' : '') + '<button class="x">إغلاق ✕</button></div>' +
+      '<div class="vbody"><div class="loading">بيتحمّل…<div class="bar"><i></i></div></div></div></div>');
+    document.body.appendChild(v);
+    var urls = [];
+    function close() { v.remove(); urls.forEach(URL.revokeObjectURL); document.removeEventListener('keydown', onKey); }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    document.addEventListener('keydown', onKey);
+    $('.x', v).onclick = close;
+    if (isAdmin()) $('.del', v).onclick = function () {
+      if (!confirmInline(this, 'متأكد؟ دوس تاني للمسح')) return;
+      api('deleteMedia', { id: m.id }).then(function () {
+        S.cur.media = S.cur.media.filter(function (x) { return x.id !== m.id; });
+        close(); drawMediaGrid(); toast('اتمسح');
+        var n = $('#tabs button[data-t=media] .n'); if (n) n.textContent = S.cur.media.length;
+      }).catch(function (e) { toast(e.message, true); });
+    };
+    downloadDriveFile(m.fileId, function (p) { var b = $('.loading .bar i', v); if (b) b.style.width = Math.round(p * 100) + '%'; }).then(function (blob) {
+      var url = URL.createObjectURL(blob); urls.push(url);
+      var dl = $('.dl', v); dl.href = url; dl.classList.remove('hidden');
+      var bodyEl = $('.vbody', v);
+      if (/^video\//.test(m.mime)) bodyEl.innerHTML = '<video controls autoplay playsinline src="' + url + '"></video>';
+      else if (/^image\//.test(m.mime)) bodyEl.innerHTML = '<img src="' + url + '" alt="">';
+      else if (m.mime === 'application/pdf') bodyEl.innerHTML = '<iframe src="' + url + '"></iframe>';
+      else bodyEl.innerHTML = '<div class="loading">الملف جاهز، دوس تحميل</div>';
+    }).catch(function (e) { $('.vbody', v).innerHTML = '<div class="loading">' + esc(e.message) + '</div>'; });
+  }
+
+  function confirmInline(btn, msg) {
+    if (btn.dataset.armed) return true;
+    btn.dataset.armed = '1'; var old = btn.textContent; btn.textContent = msg;
+    setTimeout(function () { delete btn.dataset.armed; btn.textContent = old; }, 3000);
+    return false;
+  }
+
+  /* ======================= documents list ======================= */
+
+  function docSummary(d) {
+    var x = d.data || {};
+    if (d.type === 'receipt') return 'مدفوع ' + F.fmtMoney(x.paid || 0) + ' جنيه' + (x.remaining ? ' · متبقي ' + F.fmtMoney(x.remaining) : '') + (x.date ? ' · ' + F.fmtDate(x.date) : '');
+    if (d.type === 'warranty') return (x.periodText ? 'ضمان ' + x.periodText : '') + (x.validUntil ? ' · لحد ' + F.fmtDate(x.validUntil) : '');
+    return x.date ? 'تاريخ الاستلام ' + F.fmtDate(x.date) : '';
+  }
+
+  function drawDocs(body) {
+    var d = S.cur;
+    var paid = 0, lastTotal = 0;
+    d.docs.filter(function (x) { return x.type === 'receipt'; }).forEach(function (x) { paid += Number(x.data.paid) || 0; });
+    var rec = d.docs.filter(function (x) { return x.type === 'receipt'; })[0];
+    if (rec) lastTotal = Number(rec.data.total) || 0;
+    body.innerHTML = (isStaff() ? '<div class="doc-new">' + ['delivery', 'warranty', 'receipt'].map(function (t) {
+      var sub = t === 'receipt' ? 'رقم الإيصال بيطلع أوتوماتيك' : t === 'warranty' ? 'رقم الكارت وتاريخ الانتهاء أوتوماتيك' : 'بيانات العميل متملية جاهزة';
+      return '<button data-t="' + t + '"><span class="ic">' + DOC_ICON[t] + '</span><span><b>' + F.FORMS[t].title + ' جديد</b><small>' + sub + '</small></span></button>';
+    }).join('') + '</div>' : '') +
+      (rec ? '<div class="card row" style="margin-bottom:14px"><span>إجمالي المدفوع: <b>' + F.fmtMoney(paid) + '</b> جنيه</span>' +
+        (lastTotal ? '<span class="muted">· الإجمالي حسب آخر إيصال: ' + F.fmtMoney(lastTotal) + ' · المتبقي: <b>' + F.fmtMoney(Math.max(0, lastTotal - paid)) + '</b></span>' : '') + '</div>' : '') +
+      (d.docs.length ? '<div class="doc-list">' + d.docs.map(function (x) {
+        return '<div class="doc-row" data-id="' + esc(x.id) + '"><span class="ic">' + DOC_ICON[x.type] + '</span><div style="flex:1;min-width:180px"><div class="nm">' +
+          esc(F.FORMS[x.type].title) + ' <span class="ltr muted small">' + esc(x.number) + '</span></div><div class="muted small">' + esc(docSummary(x)) + '</div></div>' +
+          '<div class="muted small">' + esc(fmtDT(x.at)) + (x.by ? ' · ' + esc(x.by) : '') + '</div></div>';
+      }).join('') + '</div>' : '<div class="empty">لسه مفيش نماذج للحالة دي</div>');
+    $$('.doc-new button', body).forEach(function (b) { b.onclick = function () { location.hash = '#/case/' + d.case.id + '/new/' + b.dataset.t; }; });
+    $$('.doc-row', body).forEach(function (r) { r.onclick = function () { location.hash = '#/case/' + d.case.id + '/doc/' + r.dataset.id; }; });
+  }
+
+  /* ======================= document editor ======================= */
+
+  function defaults(type, cd) {
+    var c = cd.case;
+    var lastW = cd.docs.filter(function (x) { return x.type === 'warranty'; })[0];
+    if (type === 'delivery') {
+      var t = { above: c.prosthesisType === 'فوق الركبة', below: c.prosthesisType === 'تحت الركبة', upper: c.prosthesisType === 'طرف علوي', other: c.prosthesisType === 'أخرى' };
+      return {
+        date: todayISO(), name: c.name, phone: c.phone, nationalId: c.nationalId, guardian: c.guardian, type: t, typeOther: '',
+        rows: COMPONENTS.map(function () { return { brand: '', serial: '' }; }),
+        warranty: lastW ? F.periodText(lastW.data.months) : '', warrantyCardNo: lastW ? lastW.number : '',
+        done: { fit: false, train: false, care: false, card: false }, followUp: '', specialist: S.user.role === 'org' ? '' : S.user.name
+      };
+    }
+    if (type === 'warranty') {
+      return { name: c.name, type: c.prosthesisType || '', serial: '', fittingDate: todayISO(), months: 12 };
+    }
+    var rec = cd.docs.filter(function (x) { return x.type === 'receipt'; })[0];
+    return {
+      date: todayISO(), name: c.name, phone: c.phone, for: '', method: 'cash', total: rec ? rec.data.total : '', paid: '',
+      autoRemaining: true, remaining: '', receivedBy: S.user.name
+    };
+  }
+
+  // what was paid on this case in receipts issued BEFORE this one
+  function previousPaid(cd, docId) {
+    var me = cd.docs.filter(function (x) { return x.id === docId; })[0];
+    var sum = 0;
+    cd.docs.forEach(function (x) {
+      if (x.type !== 'receipt' || x.id === docId) return;
+      if (me && String(x.at) > String(me.at)) return;
+      sum += Number(x.data.paid) || 0;
+    });
+    return sum;
+  }
+
+  function compute(type, data, number, cd, docId) {
+    var v = clone(data);
+    v.number = number || '';
+    if (type === 'warranty') {
+      v.periodText = F.periodText(v.months);
+      v.validUntil = F.addMonths(v.fittingDate, v.months);
+    }
+    if (type === 'receipt') {
+      if (v.autoRemaining !== false) {
+        var t = Number(v.total), p = Number(v.paid) || 0;
+        v.remaining = v.total === '' || isNaN(t) ? '' : String(Math.max(0, t - previousPaid(cd, docId) - p));
+      }
+      v.words = F.amountInWords(v.paid);
+    }
+    return v;
+  }
+
+  function viewDoc(caseId, newType, docId) {
+    var main = shell('cases');
+    main.innerHTML = '<div class="spinner"></div>';
+    var pCase = S.cur && S.cur.case.id === caseId ? Promise.resolve(S.cur) : api('getCase', { id: caseId });
+    Promise.all([pCase, docId ? api('getDoc', { id: docId }) : Promise.resolve(null)]).then(function (r) {
+      S.cur = r[0];
+      var doc = r[1];
+      if (newType && !isStaff()) { location.hash = '#/case/' + caseId + '/docs'; return; }
+      var type = doc ? doc.type : newType;
+      if (!F.FORMS[type]) { location.hash = '#/case/' + caseId + '/docs'; return; }
+      drawEditor({ caseId: caseId, type: type, id: doc ? doc.id : null, number: doc ? doc.number : '', data: doc ? doc.data : defaults(type, S.cur) });
+    }).catch(function (e) { main.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  function drawEditor(st) {
+    var cd = S.cur, form = F.FORMS[st.type], ro = !isStaff();
+    var main = $('#main');
+    main.innerHTML =
+      '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button>' +
+      '<div class="t"><h1>' + esc(form.title) + ' <span class="ltr muted" style="font-size:16px" id="dn">' + esc(st.number || '') + '</span></h1>' +
+      '<div class="fno">' + esc(cd.case.name) + ' · <span class="ltr">' + esc(cd.case.fileNo) + '</span></div></div>' +
+      '<div class="actions-bar">' +
+      (ro ? '' : '<button class="btn" id="sv">حفظ</button><button class="btn primary" id="svp">' + (st.id ? 'حفظ وطباعة' : 'حفظ وطباعة') + '</button>') +
+      (st.id ? (ro ? '<button class="btn primary" id="pr">طباعة</button>' : '') + '<button class="btn" id="pdf">تحميل PDF</button>' : '') +
+      (st.id && isAdmin() ? '<button class="btn danger" id="dd">مسح</button>' : '') +
+      '</div></div>' +
+      '<div class="editor"><div class="card panel" id="fp"></div><div class="preview"><div class="preview-box" id="pv"></div>' +
+      (st.id ? '' : '<p class="muted small" style="text-align:center">' + (st.type === 'receipt' ? 'رقم الإيصال' : st.type === 'warranty' ? 'رقم الكارت' : 'رقم الملف') + ' بيظهر بعد الحفظ</p>') + '</div></div>';
+
+    $('#bk').onclick = function () { location.hash = '#/case/' + st.caseId + '/docs'; };
+    var panel = $('#fp');
+    panel.appendChild(buildInputs(st, ro));
+
+    function values() { return compute(st.type, st.data, st.type === 'delivery' ? (st.number || cd.case.fileNo) : st.number, cd, st.id); }
+    function refresh() {
+      var v = values();
+      $$('[data-out]', panel).forEach(function (o) {
+        var k = o.dataset.out, val = v[k];
+        if (o.dataset.fmt === 'date') val = F.fmtDate(val);
+        if (o.dataset.fmt === 'money') val = F.fmtMoney(val);
+        if (o.tagName === 'INPUT') { if (document.activeElement !== o) o.value = val == null ? '' : val; } else o.textContent = val || '—';
+      });
+      drawPreview(v);
+    }
+    var pvTimer;
+    function drawPreview(v) {
+      var pv = $('#pv'); if (!pv) return;
+      var w = Math.min(pv.clientWidth - 28, 760);
+      pv.innerHTML = '';
+      form.pages.forEach(function (p) { pv.appendChild(F.renderPage(p, v, w / p.w)); });
+    }
+    panel.addEventListener('input', function (e) {
+      var t = e.target, k = t.dataset.k; if (!k) return;
+      var val = t.type === 'checkbox' ? t.checked : t.type === 'radio' ? t.value : t.value;
+      if (t.type === 'radio' && !t.checked) return;
+      setPath(st.data, k, val);
+      if (k === 'remaining') { st.data.autoRemaining = false; var ar = $('[data-k=autoRemaining]', panel); if (ar) ar.checked = false; }
+      if (k === 'autoRemaining' && val) { /* recalculated in compute */ }
+      clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 60);
+    });
+    panel.addEventListener('change', function (e) { if (e.target.type === 'radio' || e.target.type === 'checkbox') refresh(); });
+    var rz; window.onresize = function () { clearTimeout(rz); rz = setTimeout(function () { if ($('#pv')) drawPreview(values()); }, 150); };
+    refresh();
+
+    function save() {
+      var full = values();
+      delete full.number;
+      var payload = { id: st.id, caseId: st.caseId, type: st.type, data: full };
+      return api('saveDoc', payload).then(function (doc) {
+        var wasNew = !st.id;
+        st.id = doc.id; st.number = doc.number; st.data = doc.data;
+        var i = -1;
+        cd.docs.forEach(function (x, j) { if (x.id === doc.id) i = j; });
+        var row = { id: doc.id, type: doc.type, number: doc.number, data: doc.data, pdfFileId: doc.pdfFileId, by: S.user.name, at: doc.at, updatedAt: doc.updatedAt };
+        if (i >= 0) cd.docs[i] = Object.assign(cd.docs[i], row); else cd.docs.unshift(row);
+        S.cases = null;
+        if (wasNew) history.replaceState(null, '', '#/case/' + st.caseId + '/doc/' + doc.id);
+        var v = values();
+        // keep a PDF copy inside the case folder on Drive (in the background)
+        makePdf(st.type, v).then(function (pdf) { return readB64(pdf); })
+          .then(function (b64) { return api('attachDocPdf', { id: doc.id, b64: b64 }); })
+          .catch(function (e) { console.warn('PDF archive failed', e); });
+        return v;
+      });
+    }
+    function afterSave() { drawEditor(st); }
+
+    if (!ro) {
+      $('#sv').onclick = function () {
+        var b = this; b.disabled = true;
+        save().then(function () { toast('اتحفظ ✓ ونسخة PDF بتتحفظ في فولدر الحالة'); afterSave(); }).catch(function (e) { toast(e.message, true); b.disabled = false; });
+      };
+      $('#svp').onclick = function () {
+        var b = this; b.disabled = true;
+        save().then(function (v) { afterSave(); return printForm(st.type, v); }).catch(function (e) { toast(e.message, true); b.disabled = false; });
+      };
+    }
+    if ($('#pr')) $('#pr').onclick = function () { printForm(st.type, values()); };
+    if ($('#pdf')) $('#pdf').onclick = function () {
+      var b = this; b.disabled = true; var old = b.textContent; b.textContent = 'بيتجهز…';
+      makePdf(st.type, values()).then(function (blob) {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+        a.download = form.title + ' ' + (st.number || '') + ' - ' + cd.case.name + '.pdf';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+      }).catch(function (e) { toast(e.message, true); }).then(function () { b.disabled = false; b.textContent = old; });
+    };
+    if ($('#dd')) $('#dd').onclick = function () {
+      if (!confirmInline(this, 'دوس تاني للتأكيد')) return;
+      api('deleteDoc', { id: st.id }).then(function () {
+        cd.docs = cd.docs.filter(function (x) { return x.id !== st.id; }); toast('اتمسح'); location.hash = '#/case/' + st.caseId + '/docs';
+      }).catch(function (e) { toast(e.message, true); });
+    };
+  }
+
+  function inp(label, k, val, opts) {
+    opts = opts || {};
+    return '<label class="f"><span>' + label + '</span><input class="i' + (opts.ltr ? ' ltr' : '') + '" data-k="' + k + '" type="' + (opts.type || 'text') + '"' +
+      (opts.mode ? ' inputmode="' + opts.mode + '"' : '') + ' value="' + esc(val == null ? '' : val) + '"' + (opts.ro ? ' readonly' : '') + '></label>';
+  }
+  function cbx(label, k, on, ro) {
+    return '<label class="chk"><input type="checkbox" data-k="' + k + '"' + (on ? ' checked' : '') + (ro ? ' disabled' : '') + '>' + label + '</label>';
+  }
+  function out(label, k, fmt) {
+    return '<label class="f"><span>' + label + '</span><input class="i" data-out="' + k + '"' + (fmt ? ' data-fmt="' + fmt + '"' : '') + ' readonly tabindex="-1"></label>';
+  }
+
+  function buildInputs(st, ro) {
+    var d = st.data, html = '';
+    if (st.type === 'delivery') {
+      html +=
+        '<fieldset><legend>بيانات العميل</legend>' + inp('تاريخ الاستلام', 'date', d.date, { type: 'date', ro: ro }) +
+        '<div class="grid2">' + inp('اسم العميل', 'name', d.name, { ro: ro }) + inp('رقم التليفون', 'phone', d.phone, { ltr: 1, mode: 'tel', ro: ro }) + '</div>' +
+        '<div class="grid2">' + inp('الرقم القومي', 'nationalId', d.nationalId, { ltr: 1, mode: 'numeric', ro: ro }) + inp('ولي الأمر (لو موجود)', 'guardian', d.guardian, { ro: ro }) + '</div></fieldset>' +
+        '<fieldset><legend>نوع الطرف</legend><div class="row">' + cbx('فوق الركبة', 'type.above', d.type.above, ro) + cbx('تحت الركبة', 'type.below', d.type.below, ro) +
+        cbx('طرف علوي', 'type.upper', d.type.upper, ro) + cbx('أخرى', 'type.other', d.type.other, ro) + '</div>' +
+        inp('لو أخرى، اكتب النوع', 'typeOther', d.typeOther, { ro: ro }) + '</fieldset>' +
+        '<fieldset><legend>المكونات</legend><div class="comp-table"><span class="h">المكوّن</span><span class="h">الماركة / الموديل</span><span class="h">الرقم المسلسل / الكود</span>' +
+        COMPONENTS.map(function (n, i) {
+          return '<span>' + n + '</span><input class="i" data-k="rows.' + i + '.brand" value="' + esc(d.rows[i].brand) + '"' + (ro ? ' readonly' : '') + '>' +
+            '<input class="i ltr" data-k="rows.' + i + '.serial" value="' + esc(d.rows[i].serial) + '"' + (ro ? ' readonly' : '') + '>';
+        }).join('') + '</div></fieldset>' +
+        '<fieldset><legend>الضمان</legend><div class="grid2">' + inp('مدة الضمان', 'warranty', d.warranty, { ro: ro }) + inp('رقم كارت الضمان', 'warrantyCardNo', d.warrantyCardNo, { ltr: 1, ro: ro }) + '</div></fieldset>' +
+        '<fieldset><legend>تم مع العميل</legend>' + cbx('تجربة الطرف والتأكد من المقاس والضبط', 'done.fit', d.done.fit, ro) + cbx('تدريب العميل على اللبس والخلع والمشي', 'done.train', d.done.train, ro) +
+        cbx('شرح طريقة النضافة والعناية بالطرف', 'done.care', d.done.care, ro) + cbx('تسليم كارت الضمان وشرح شروطه', 'done.card', d.done.card, ro) + '</fieldset>' +
+        '<div class="grid2">' + inp('ميعاد أول متابعة', 'followUp', d.followUp, { type: 'date', ro: ro }) + inp('الأخصائي المسؤول', 'specialist', d.specialist, { ro: ro }) + '</div>';
+    } else if (st.type === 'warranty') {
+      html +=
+        inp('اسم العميل', 'name', d.name, { ro: ro }) +
+        '<div class="grid2">' + inp('نوع الطرف', 'type', d.type, { ro: ro }) + inp('رقم الطرف / الكود', 'serial', d.serial, { ltr: 1, ro: ro }) + '</div>' +
+        '<div class="grid2">' + inp('تاريخ التركيب', 'fittingDate', d.fittingDate, { type: 'date', ro: ro }) +
+        '<label class="f"><span>مدة الضمان</span><select class="i" data-k="months"' + (ro ? ' disabled' : '') + '>' + [3, 6, 12, 18, 24, 36].map(function (m) {
+          return '<option value="' + m + '"' + (Number(d.months) === m ? ' selected' : '') + '>' + F.periodText(m) + '</option>';
+        }).join('') + '</select></label></div>' +
+        '<div class="grid2">' + out('ينتهي الضمان في', 'validUntil', 'date') + out('رقم الكارت', 'number') + '</div>';
+    } else {
+      html +=
+        '<div class="grid2">' + inp('التاريخ', 'date', d.date, { type: 'date', ro: ro }) + out('رقم الإيصال', 'number') + '</div>' +
+        '<div class="grid2">' + inp('اسم العميل', 'name', d.name, { ro: ro }) + inp('رقم التليفون', 'phone', d.phone, { ltr: 1, mode: 'tel', ro: ro }) + '</div>' +
+        inp('وذلك مقابل', 'for', d.for, { ro: ro }) +
+        '<fieldset><legend>طريقة الدفع</legend><div class="row">' + METHODS.map(function (m) {
+          return '<label class="chk"><input type="radio" name="pm" data-k="method" value="' + m[0] + '"' + (d.method === m[0] ? ' checked' : '') + (ro ? ' disabled' : '') + '>' + m[1] + '</label>';
+        }).join('') + '</div></fieldset>' +
+        '<div class="grid3">' + inp('الإجمالي', 'total', d.total, { type: 'number', mode: 'decimal', ro: ro }) + inp('المدفوع', 'paid', d.paid, { type: 'number', mode: 'decimal', ro: ro }) +
+        inp('المتبقي', 'remaining', d.remaining, { type: 'number', mode: 'decimal', ro: ro }) + '</div>' +
+        (ro ? '' : '<div>' + cbx('احسب المتبقي أوتوماتيك', 'autoRemaining', d.autoRemaining !== false, ro) +
+          '<div class="muted small">المدفوع قبل كده للحالة دي: ' + F.fmtMoney(previousPaid(S.cur, st.id)) + ' جنيه</div></div>') +
+        out('المبلغ المدفوع بالحروف', 'words') +
+        inp('اسم المستلم', 'receivedBy', d.receivedBy, { ro: ro });
+    }
+    var wrap = h('<div style="display:grid;gap:14px">' + html + '</div>');
+    if (st.type === 'receipt') {
+      // when auto is on, keep the "remaining" box in sync
+      var rem = $('[data-k=remaining]', wrap);
+      rem.setAttribute('data-out', 'remaining');
+    }
+    return wrap;
+  }
+
+  /* ======================= print & PDF ======================= */
+
+  function pxPerPt(form, page) {
+    var mmToPx = 96 / 25.4;
+    return Math.min((form.paper.w - 0.4) * mmToPx / page.w, (form.paper.h - 0.4) * mmToPx / page.h);
+  }
+
+  function waitImages(root) {
+    return Promise.all($$('img', root).map(function (img) {
+      return img.complete ? Promise.resolve() : new Promise(function (r) { img.onload = img.onerror = r; });
+    })).then(function () { return document.fonts && document.fonts.ready; });
+  }
+
+  function printForm(type, values) {
+    var form = F.FORMS[type], root = $('#print-root');
+    root.innerHTML = '';
+    form.pages.forEach(function (p) { root.appendChild(F.renderPage(p, values, pxPerPt(form, p))); });
+    var style = $('#page-style') || document.head.appendChild(h('<style id="page-style"></style>'));
+    style.textContent = '@page { size: ' + form.paper.w + 'mm ' + form.paper.h + 'mm; margin: 0; }';
+    return waitImages(root).then(function () { window.print(); });
+  }
+
+  function makePdf(type, values) {
+    var form = F.FORMS[type];
+    if (!window.html2canvas || !window.jspdf) return Promise.reject(new Error('مكتبة الـ PDF متحملتش، اتأكد من النت'));
+    var holder = h('<div style="position:fixed;left:-30000px;top:0;direction:rtl"></div>');
+    document.body.appendChild(holder);
+    var pages = form.pages.map(function (p) { var el = F.renderPage(p, values, 2); holder.appendChild(el); return el; });
+    var pdf = new window.jspdf.jsPDF({ unit: 'mm', format: [form.paper.w, form.paper.h], orientation: form.paper.w > form.paper.h ? 'l' : 'p', compress: true });
+    return waitImages(holder).then(function () {
+      return pages.reduce(function (pr, el, i) {
+        return pr.then(function () {
+          return window.html2canvas(el, { scale: 1.6, backgroundColor: '#ffffff', useCORS: true, logging: false }).then(function (cv) {
+            if (i > 0) pdf.addPage([form.paper.w, form.paper.h], form.paper.w > form.paper.h ? 'l' : 'p');
+            pdf.addImage(cv.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, form.paper.w, form.paper.h);
+          });
+        });
+      }, Promise.resolve());
+    }).then(function () { holder.remove(); return pdf.output('blob'); }, function (e) { holder.remove(); throw e; });
+  }
+
+  /* ======================= admin: orgs ======================= */
+
+  function viewOrgs() {
+    var main = shell('orgs');
+    main.innerHTML = '<div class="row"><h1>الجهات</h1><span class="spacer"></span><button class="btn primary" id="no">+ جهة جديدة</button></div>' +
+      '<p class="muted">كل جهة ليها يوزرز بتشوف حالاتها بس. اعمل الجهة هنا، وبعدين اعملها يوزر من صفحة المستخدمين.</p><div id="ol"><div class="spinner"></div></div>';
+    $('#no').onclick = function () { orgModal({}); };
+    Promise.all([api('listOrgs'), api('listUsers'), S.cases ? Promise.resolve(S.cases) : api('listCases')]).then(function (r) {
+      S.orgs = r[0].map(function (o) { return { id: o.id, name: o.name, active: o.active === 'true' }; });
+      S.cases = r[2];
+      var orgs = r[0], users = r[1], cases = r[2];
+      if (!orgs.length) { $('#ol').innerHTML = '<div class="empty">لسه مفيش جهات</div>'; return; }
+      $('#ol').innerHTML = '<div class="tbl-wrap"><table class="t"><tr><th>الجهة</th><th>تليفون</th><th>الحالات</th><th>اليوزرز</th><th>الحالة</th><th></th></tr>' + orgs.map(function (o) {
+        return '<tr><td><b>' + esc(o.name) + '</b>' + (o.notes ? '<div class="muted small">' + esc(o.notes) + '</div>' : '') + '</td><td class="ltr" style="text-align:right">' + esc(o.phone) + '</td>' +
+          '<td>' + cases.filter(function (c) { return c.orgId === o.id; }).length + '</td>' +
+          '<td>' + users.filter(function (u) { return u.orgId === o.id; }).length + '</td>' +
+          '<td>' + (o.active === 'true' ? '<span class="chip s4">شغالة</span>' : '<span class="chip s6">موقوفة</span>') + '</td>' +
+          '<td><button class="btn sm" data-id="' + esc(o.id) + '">تعديل</button></td></tr>';
+      }).join('') + '</table></div>';
+      $$('#ol button[data-id]').forEach(function (b) { b.onclick = function () { orgModal(orgs.filter(function (o) { return o.id === b.dataset.id; })[0]); }; });
+    }).catch(function (e) { $('#ol').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  function orgModal(o) {
+    var body = h('<div style="display:grid;gap:12px">' +
+      '<label class="f"><span>اسم الجهة *</span><input class="i" name="name" value="' + esc(o.name || '') + '"></label>' +
+      '<label class="f"><span>تليفون</span><input class="i ltr" name="phone" value="' + esc(o.phone || '') + '"></label>' +
+      '<label class="f"><span>ملاحظات</span><textarea class="i" name="notes">' + esc(o.notes || '') + '</textarea></label>' +
+      '<label class="chk"><input type="checkbox" name="active"' + (o.id && o.active !== 'true' ? '' : ' checked') + '>الجهة شغالة (لو شلتها، يوزرز الجهة مش هيقدروا يدخلوا)</label></div>');
+    openModal(o.id ? 'تعديل الجهة' : 'جهة جديدة', body, [
+      {
+        label: 'حفظ', cls: 'primary', onClick: function () {
+          return api('saveOrg', { org: { id: o.id, name: $('[name=name]', body).value, phone: $('[name=phone]', body).value, notes: $('[name=notes]', body).value, active: $('[name=active]', body).checked } })
+            .then(function () { toast('اتحفظ'); viewOrgs(); });
+        }
+      },
+      { label: 'إلغاء' }
+    ]);
+  }
+
+  /* ======================= admin: users ======================= */
+
+  function viewUsers() {
+    var main = shell('users');
+    main.innerHTML = '<div class="row"><h1>المستخدمين</h1><span class="spacer"></span><button class="btn primary" id="nu">+ مستخدم جديد</button></div>' +
+      '<p class="muted"><b>أدمن</b>: كل حاجة · <b>موظف</b>: يسجل حالات ويرفع ملفات ويعمل نماذج · <b>جهة</b>: يشوف حالات جهته بس من غير تعديل</p><div id="ul"><div class="spinner"></div></div>';
+    $('#nu').onclick = function () { userModal({ role: 'staff' }); };
+    Promise.all([api('listUsers'), api('listOrgs')]).then(function (r) {
+      S.orgs = r[1].map(function (o) { return { id: o.id, name: o.name, active: o.active === 'true' }; });
+      var users = r[0];
+      $('#ul').innerHTML = '<div class="tbl-wrap"><table class="t"><tr><th>الاسم</th><th>اسم المستخدم</th><th>النوع</th><th>الجهة</th><th>الحالة</th><th></th></tr>' + users.map(function (u) {
+        return '<tr><td><b>' + esc(u.name) + '</b></td><td class="ltr" style="text-align:right">' + esc(u.username) + '</td><td>' + ROLE[u.role] + '</td><td>' + esc(orgName(u.orgId)) + '</td>' +
+          '<td>' + (u.active ? '<span class="chip s4">شغال</span>' : '<span class="chip s6">موقوف</span>') + '</td><td><button class="btn sm" data-id="' + esc(u.id) + '">تعديل</button></td></tr>';
+      }).join('') + '</table></div>';
+      $$('#ul button[data-id]').forEach(function (b) { b.onclick = function () { userModal(users.filter(function (u) { return u.id === b.dataset.id; })[0]); }; });
+    }).catch(function (e) { $('#ul').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  function userModal(u) {
+    var body = h('<div style="display:grid;gap:12px">' +
+      '<label class="f"><span>الاسم</span><input class="i" name="name" value="' + esc(u.name || '') + '"></label>' +
+      '<label class="f"><span>اسم المستخدم (إنجليزي)</span><input class="i ltr" name="username" autocapitalize="none" value="' + esc(u.username || '') + '"></label>' +
+      '<label class="f"><span>النوع</span><select class="i" name="role"><option value="staff">موظف</option><option value="org">جهة</option><option value="admin">أدمن</option></select></label>' +
+      '<label class="f" id="orgF"><span>الجهة</span><select class="i" name="orgId"><option value="">اختار الجهة</option>' +
+      S.orgs.map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.name) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="f"><span>' + (u.id ? 'باسورد جديد (سيبه فاضي لو مش عايز تغيّره)' : 'الباسورد (6 حروف على الأقل)') + '</span>' +
+      '<div class="row" style="flex-wrap:nowrap"><input class="i ltr" name="password" autocomplete="new-password"><button type="button" class="btn sm" id="gen">توليد</button></div></label>' +
+      '<label class="chk"><input type="checkbox" name="active"' + (u.id && !u.active ? '' : ' checked') + '>الحساب شغال</label></div>');
+    $('[name=role]', body).value = u.role || 'staff';
+    $('[name=orgId]', body).value = u.orgId || '';
+    function sync() { $('#orgF', body).style.display = $('[name=role]', body).value === 'org' ? '' : 'none'; }
+    $('[name=role]', body).onchange = sync; sync();
+    $('#gen', body).onclick = function () {
+      var c = 'abcdefghjkmnpqrstuvwxyz23456789', s = '';
+      var arr = new Uint32Array(10); (window.crypto || window.msCrypto).getRandomValues(arr);
+      for (var i = 0; i < 10; i++) s += c[arr[i] % c.length];
+      $('[name=password]', body).value = s;
+    };
+    openModal(u.id ? 'تعديل المستخدم' : 'مستخدم جديد', body, [
+      {
+        label: 'حفظ', cls: 'primary', onClick: function () {
+          var x = { id: u.id, name: $('[name=name]', body).value, username: $('[name=username]', body).value, role: $('[name=role]', body).value,
+            orgId: $('[name=orgId]', body).value, password: $('[name=password]', body).value, active: $('[name=active]', body).checked };
+          return api('saveUser', { user: x }).then(function () {
+            toast('اتحفظ' + (x.password ? ' — ابعت اليوزر والباسورد للشخص بنفسك' : ''));
+            viewUsers();
+          });
+        }
+      },
+      { label: 'إلغاء' }
+    ]);
+  }
+
+  /* ======================= settings / account ======================= */
+
+  function viewSettings() {
+    var main = shell('settings');
+    main.innerHTML = '<h1>الإعدادات</h1><div class="card" style="margin-top:16px;max-width:560px"><h2>الترقيم الأوتوماتيك</h2>' +
+      '<p class="muted small">اكتب <b>آخر رقم</b> استخدمته في الورق، والأبلكيشن هيكمل من الرقم اللي بعده.</p><div id="cn"><div class="spinner"></div></div></div>';
+    api('getCounters').then(function (c) {
+      $('#cn').innerHTML = '<div class="grid3">' +
+        '<label class="f"><span>آخر رقم ملف</span><input class="i ltr" type="number" min="0" name="file" value="' + c.file + '"></label>' +
+        '<label class="f"><span>آخر رقم إيصال</span><input class="i ltr" type="number" min="0" name="receipt" value="' + c.receipt + '"></label>' +
+        '<label class="f"><span>آخر رقم كارت ضمان</span><input class="i ltr" type="number" min="0" name="warranty" value="' + c.warranty + '"></label></div>' +
+        '<div class="row" style="margin-top:14px"><button class="btn primary" id="sc">حفظ</button></div>';
+      $('#sc').onclick = function () {
+        var b = this; b.disabled = true;
+        api('setCounters', { file: $('[name=file]').value, receipt: $('[name=receipt]').value, warranty: $('[name=warranty]').value })
+          .then(function () { toast('اتحفظ'); b.disabled = false; }).catch(function (e) { toast(e.message, true); b.disabled = false; });
+      };
+    }).catch(function (e) { $('#cn').innerHTML = esc(e.message); });
+  }
+
+  function viewAccount() {
+    var main = shell('account');
+    main.innerHTML = '<h1>حسابي</h1><div class="card" style="margin-top:16px;max-width:460px;display:grid;gap:12px">' +
+      '<div><div class="muted small">الاسم</div>' + esc(S.user.name) + '</div><div><div class="muted small">اسم المستخدم</div><span class="ltr">' + esc(S.user.username) + '</span></div>' +
+      '<h2 style="margin-top:8px">تغيير الباسورد</h2>' +
+      '<label class="f"><span>الباسورد الحالي</span><input class="i ltr" type="password" id="op" autocomplete="current-password"></label>' +
+      '<label class="f"><span>الباسورد الجديد</span><input class="i ltr" type="password" id="np" autocomplete="new-password"></label>' +
+      '<div class="err" id="perr"></div><div><button class="btn primary" id="cp">تغيير</button></div></div>';
+    $('#cp').onclick = function () {
+      var b = this; b.disabled = true; $('#perr').textContent = '';
+      api('changePassword', { oldPassword: $('#op').value, newPassword: $('#np').value }).then(function () {
+        toast('اتغير الباسورد'); $('#op').value = ''; $('#np').value = ''; b.disabled = false;
+      }).catch(function (e) { $('#perr').textContent = e.message; b.disabled = false; });
+    };
+  }
+
+  window.addEventListener('afterprint', function () { $('#print-root').innerHTML = ''; });
+  document.addEventListener('DOMContentLoaded', boot);
+})();
