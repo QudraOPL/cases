@@ -738,7 +738,9 @@
         (lastTotal ? '<span class="muted">· الإجمالي حسب آخر إيصال: ' + F.fmtMoney(lastTotal) + ' · المتبقي: <b>' + F.fmtMoney(Math.max(0, lastTotal - paid)) + '</b></span>' : '') + '</div>' : '') +
       (d.docs.length ? '<div class="doc-list">' + d.docs.map(function (x) {
         return '<div class="doc-row" data-id="' + esc(x.id) + '"><span class="ic">' + DOC_ICON[x.type] + '</span><div style="flex:1;min-width:180px"><div class="nm">' +
-          esc(F.FORMS[x.type].title) + ' <span class="ltr muted small">' + esc(x.number) + '</span></div><div class="muted small">' + esc(docSummary(x)) + '</div></div>' +
+          esc(F.FORMS[x.type].title) + ' <span class="ltr muted small">' + esc(x.number) + '</span>' +
+          (isStaff() && d.case.orgId && x.orgVisible === false ? ' ' + visChip(false) : '') +
+          '</div><div class="muted small">' + esc(docSummary(x)) + '</div></div>' +
           '<div class="muted small">' + esc(fmtDT(x.at)) + (x.by ? ' · ' + esc(x.by) : '') + '</div></div>';
       }).join('') + '</div>' : '<div class="empty">لسه مفيش نماذج للحالة دي</div>');
     $$('.doc-new button', body).forEach(function (b) { b.onclick = function () { location.hash = '#/case/' + d.case.id + '/new/' + b.dataset.t; }; });
@@ -808,7 +810,8 @@
       if (newType && !isStaff()) { location.hash = '#/case/' + caseId + '/docs'; return; }
       var type = doc ? doc.type : newType;
       if (!F.FORMS[type]) { location.hash = '#/case/' + caseId + '/docs'; return; }
-      drawEditor({ caseId: caseId, type: type, id: doc ? doc.id : null, number: doc ? doc.number : '', data: doc ? doc.data : defaults(type, S.cur) });
+      drawEditor({ caseId: caseId, type: type, id: doc ? doc.id : null, number: doc ? doc.number : '', data: doc ? doc.data : defaults(type, S.cur),
+        orgVisible: doc ? doc.orgVisible !== false : true });
     }).catch(function (e) { main.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
 
@@ -818,7 +821,8 @@
     main.innerHTML =
       '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button>' +
       '<div class="t"><h1>' + esc(form.title) + ' <span class="ltr muted" style="font-size:16px" id="dn">' + esc(st.number || '') + '</span></h1>' +
-      '<div class="fno">' + esc(cd.case.name) + ' · <span class="ltr">' + esc(cd.case.fileNo) + '</span></div></div>' +
+      '<div class="fno">' + esc(cd.case.name) + ' · <span class="ltr">' + esc(cd.case.fileNo) + '</span>' +
+      (isStaff() && cd.case.orgId && st.id ? ' ' + visChip(st.orgVisible !== false) : '') + '</div></div>' +
       '<div class="actions-bar">' +
       (ro ? '' : '<button class="btn" id="sv">حفظ</button><button class="btn primary" id="svp">' + (st.id ? 'حفظ وطباعة' : 'حفظ وطباعة') + '</button>') +
       (st.id ? (ro ? '<button class="btn primary" id="pr">طباعة</button>' : '') + '<button class="btn" id="pdf">تحميل PDF</button>' : '') +
@@ -865,15 +869,23 @@
     refresh();
 
     function save() {
+      return askVisibility(st, cd.case).then(function (vis) {
+        if (vis === null) { var c = new Error('cancel'); c.code = 'cancel'; throw c; }
+        st.orgVisible = vis;
+        return saveNow();
+      });
+    }
+    function saveNow() {
       var full = values();
       delete full.number;
-      var payload = { id: st.id, caseId: st.caseId, type: st.type, data: full };
+      var payload = { id: st.id, caseId: st.caseId, type: st.type, data: full, orgVisible: st.orgVisible };
       return api('saveDoc', payload).then(function (doc) {
         var wasNew = !st.id;
         st.id = doc.id; st.number = doc.number; st.data = doc.data;
         var i = -1;
         cd.docs.forEach(function (x, j) { if (x.id === doc.id) i = j; });
-        var row = { id: doc.id, type: doc.type, number: doc.number, data: doc.data, pdfFileId: doc.pdfFileId, by: S.user.name, at: doc.at, updatedAt: doc.updatedAt };
+        st.orgVisible = doc.orgVisible !== false;
+        var row = { id: doc.id, type: doc.type, number: doc.number, data: doc.data, pdfFileId: doc.pdfFileId, by: S.user.name, at: doc.at, updatedAt: doc.updatedAt, orgVisible: doc.orgVisible };
         if (i >= 0) cd.docs[i] = Object.assign(cd.docs[i], row); else cd.docs.unshift(row);
         S.cases = null;
         if (wasNew) history.replaceState(null, '', '#/case/' + st.caseId + '/doc/' + doc.id);
@@ -890,11 +902,11 @@
     if (!ro) {
       $('#sv').onclick = function () {
         var b = this; b.disabled = true;
-        save().then(function () { toast('اتحفظ ✓ ونسخة PDF بتتحفظ في فولدر الحالة'); afterSave(); }).catch(function (e) { toast(e.message, true); b.disabled = false; });
+        save().then(function () { toast('اتحفظ ✓ ونسخة PDF بتتحفظ في فولدر الحالة'); afterSave(); }).catch(function (e) { if (e.code !== 'cancel') toast(e.message, true); b.disabled = false; });
       };
       $('#svp').onclick = function () {
         var b = this; b.disabled = true;
-        save().then(function (v) { afterSave(); return printForm(st.type, v); }).catch(function (e) { toast(e.message, true); b.disabled = false; });
+        save().then(function (v) { afterSave(); return printForm(st.type, v); }).catch(function (e) { if (e.code !== 'cancel') toast(e.message, true); b.disabled = false; });
       };
     }
     if ($('#pr')) $('#pr').onclick = function () { printForm(st.type, values()); };
@@ -914,6 +926,35 @@
         cd.docs = cd.docs.filter(function (x) { return x.id !== st.id; }); toast('اتمسح'); location.hash = '#/case/' + st.caseId + '/docs';
       }).catch(function (e) { toast(e.message, true); });
     };
+  }
+
+  /* ---------- who can see a document ---------- */
+
+  function visChip(on) {
+    return on ? '<span class="chip vis-on">👁 ظاهر للجهة</span>' : '<span class="chip vis-off">🔒 مخفي عن الجهة</span>';
+  }
+
+  // Asked on every save. Cases with no organization skip the question.
+  function askVisibility(st, c) {
+    if (!c.orgId) return Promise.resolve(true);
+    var org = orgName(c.orgId) || 'الجهة';
+    return new Promise(function (resolve) {
+      closeModal();
+      var bg = h('<div class="modal-bg"><div class="modal vis-modal"><h2>النموذج ده يظهر للجهة؟</h2>' +
+        '<p class="muted" style="margin:0">' + esc(org) + ' هتشوف النموذج ده في ملف الحالة وتقدر تطبعه وتحمّله، ولا يفضل جوه المركز بس؟</p>' +
+        '<div class="vis-choices">' +
+        '<button class="vis-choice' + (st.orgVisible !== false ? ' cur' : '') + '" data-v="1"><span class="ic">👁</span><b>يظهر للجهة</b><small>' + esc(org) + ' تقدر تشوفه</small></button>' +
+        '<button class="vis-choice' + (st.orgVisible === false ? ' cur' : '') + '" data-v="0"><span class="ic">🔒</span><b>ميظهرش للجهة</b><small>للمركز بس</small></button>' +
+        '</div><div class="row"><span class="spacer"></span><button class="btn" data-v="x">إلغاء</button></div></div></div>');
+      function done(v) { bg.remove(); document.removeEventListener('keydown', onKey); resolve(v); }
+      function onKey(e) { if (e.key === 'Escape') done(null); }
+      $$('[data-v]', bg).forEach(function (b) {
+        b.onclick = function () { done(b.dataset.v === 'x' ? null : b.dataset.v === '1'); };
+      });
+      bg.addEventListener('mousedown', function (e) { if (e.target === bg) done(null); });
+      document.addEventListener('keydown', onKey);
+      document.body.appendChild(bg);
+    });
   }
 
   /* ---------- WhatsApp ---------- */

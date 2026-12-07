@@ -277,3 +277,15 @@ ol.visits .gap { color: var(--muted); font-size: 12px; }
 .chip.miss, .meta .miss { background: #fde8e8; color: #b42323; }
 .meta .miss { padding: 0 6px; border-radius: 999px; }
 @media (max-width: 640px) { .vdate.att-row { grid-template-columns: 70px 1fr; } .vdate.att-row .att-btns { grid-column: 2; } }
+
+/* document visibility */
+.chip.vis-on { background: #e7efff; color: #2c5fc4; }
+.chip.vis-off { background: #fff1e6; color: #b55a07; }
+.vis-modal { max-width: 460px; }
+.vis-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.vis-choice { border: 2px solid var(--line); background: #fff; border-radius: 14px; padding: 16px 12px; cursor: pointer; display: grid; gap: 4px; justify-items: center; text-align: center; transition: border-color .15s, background .15s; }
+.vis-choice:hover { border-color: var(--blue); background: #f5f8ff; }
+.vis-choice.cur { border-color: var(--navy); }
+.vis-choice .ic { font-size: 26px; }
+.vis-choice b { color: var(--navy); font-weight: 600; }
+.vis-choice small { color: var(--muted); font-size: 12px; }
