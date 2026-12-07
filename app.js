@@ -785,6 +785,20 @@
     return sum;
   }
 
+  // Same rule as the server: documents carry the case's file number.
+  function nextDocNumber(cd, type) {
+    var base = cd.case.fileNo, used = {}, max = 0;
+    cd.docs.forEach(function (d) {
+      if (d.type !== type) return;
+      used[d.number] = 1;
+      if (d.number === base) max = Math.max(max, 1);
+      var m = String(d.number).match(/-(\d+)$/);
+      if (m && String(d.number).indexOf(base + '-') === 0) max = Math.max(max, Number(m[1]));
+    });
+    if (type !== 'receipt' && !used[base] && !max) return base;
+    return base + '-' + (max + 1);
+  }
+
   function compute(type, data, number, cd, docId) {
     var v = clone(data);
     v.number = number || '';
@@ -839,7 +853,7 @@
     var panel = $('#fp');
     panel.appendChild(buildInputs(st, ro));
 
-    function values() { return compute(st.type, st.data, st.type === 'delivery' ? (st.number || cd.case.fileNo) : st.number, cd, st.id); }
+    function values() { return compute(st.type, st.data, st.number || nextDocNumber(cd, st.type), cd, st.id); }
     function refresh() {
       var v = values();
       $$('[data-out]', panel).forEach(function (o) {
@@ -1268,16 +1282,14 @@
   function viewSettings() {
     var main = shell('settings');
     main.innerHTML = '<h1>الإعدادات</h1><div class="card" style="margin-top:16px;max-width:560px"><h2>الترقيم الأوتوماتيك</h2>' +
-      '<p class="muted small">اكتب <b>آخر رقم</b> استخدمته في الورق، والأبلكيشن هيكمل من الرقم اللي بعده.</p><div id="cn"><div class="spinner"></div></div></div>';
+      '<p class="muted small">اكتب <b>آخر رقم ملف</b> استخدمته في الورق، والأبلكيشن هيكمل من الرقم اللي بعده. النماذج كلها بتاخد رقم ملف الحالة: إقرار التسليم وكارت الضمان بنفس الرقم (Q-0001)، والإيصالات بالترتيب (Q-0001-1، Q-0001-2…).</p><div id="cn"><div class="spinner"></div></div></div>';
     api('getCounters').then(function (c) {
       $('#cn').innerHTML = '<div class="grid3">' +
-        '<label class="f"><span>آخر رقم ملف</span><input class="i ltr" type="number" min="0" name="file" value="' + c.file + '"></label>' +
-        '<label class="f"><span>آخر رقم إيصال</span><input class="i ltr" type="number" min="0" name="receipt" value="' + c.receipt + '"></label>' +
-        '<label class="f"><span>آخر رقم كارت ضمان</span><input class="i ltr" type="number" min="0" name="warranty" value="' + c.warranty + '"></label></div>' +
+        '<label class="f"><span>آخر رقم ملف</span><input class="i ltr" type="number" min="0" name="file" value="' + c.file + '"></label></div>' +
         '<div class="row" style="margin-top:14px"><button class="btn primary" id="sc">حفظ</button></div>';
       $('#sc').onclick = function () {
         var b = this; b.disabled = true;
-        api('setCounters', { file: $('[name=file]').value, receipt: $('[name=receipt]').value, warranty: $('[name=warranty]').value })
+        api('setCounters', { file: $('[name=file]').value })
           .then(function () { toast('اتحفظ'); b.disabled = false; }).catch(function (e) { toast(e.message, true); b.disabled = false; });
       };
     }).catch(function (e) { $('#cn').innerHTML = esc(e.message); });
