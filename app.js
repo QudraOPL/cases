@@ -167,6 +167,7 @@
   function shell(active) {
     var nav = [['cases', '#/cases', 'الحالات']];
     if (isAdmin()) nav.push(['orgs', '#/orgs', 'الجهات'], ['users', '#/users', 'المستخدمين'], ['settings', '#/settings', 'الإعدادات']);
+    if (S.user.isOwner) nav.push(['trash', '#/trash', 'المحذوفات']);
     nav.push(['account', '#/account', 'حسابي']);
     var who = esc(S.user.name) + (S.user.role === 'org' ? ' · <span class="org">' + esc(orgName(S.user.orgId)) + '</span>' : ' · ' + ROLE[S.user.role]);
     $('#app').innerHTML =
@@ -191,6 +192,7 @@
     if (p0 === 'users' && isAdmin()) return viewUsers();
     if (p0 === 'settings' && isAdmin()) return viewSettings();
     if (p0 === 'account') return viewAccount();
+    if (p0 === 'trash' && S.user.isOwner) return viewTrash();
     return viewCases();
   }
 
@@ -356,7 +358,7 @@
       '<div class="tabs" id="tabs"></div><div id="tabBody"></div></div>';
     if (isStaff()) $('#editCase').onclick = function () { caseModal(c); };
     if (isAdmin()) $('#delCase').onclick = function () {
-      openModal('مسح الحالة', '<p>هتتمسح الحالة <b>' + esc(c.name) + '</b> وكل بياناتها، والفولدر بتاعها هيروح سلة المهملات في Drive. متأكد؟</p>', [
+      openModal('مسح الحالة', '<p>هتتمسح الحالة <b>' + esc(c.name) + '</b> وكل بياناتها. ' + TRASH_NOTE() + ' متأكد؟</p>', [
         { label: 'أيوه امسح', cls: 'primary', onClick: function () { return api('deleteCase', { id: c.id }).then(function () { S.cases = null; S.cur = null; toast('اتمسحت'); location.hash = '#/cases'; }); } },
         { label: 'لأ' }
       ]);
@@ -1170,7 +1172,7 @@
           var o = orgs.filter(function (x) { return x.id === b.dataset.del; })[0];
           var nc = cases.filter(function (c) { return c.orgId === o.id; }).length;
           var nu = users.filter(function (x) { return x.orgId === o.id; }).length;
-          openModal('مسح الجهة', '<p>هتتمسح جهة <b>' + esc(o.name) + '</b> نهائي.</p><ul style="margin:0;padding-inline-start:20px;line-height:1.9">' +
+          openModal('مسح الجهة', '<p>هتتمسح جهة <b>' + esc(o.name) + '</b>. ' + TRASH_NOTE() + '</p><ul style="margin:0;padding-inline-start:20px;line-height:1.9">' +
             '<li>' + (nu ? 'يوزرز الجهة (' + nu + ') هيتمسحوا ومش هيقدروا يدخلوا تاني' : 'الجهة ملهاش يوزرز') + '</li>' +
             '<li>' + (nc ? 'حالاتها (' + nc + ') <b>مش هتتمسح</b>، هتفضل موجودة وتبقى «بدون جهة»' : 'الجهة ملهاش حالات') + '</li></ul>', [
             { label: 'امسح', cls: 'primary', onClick: function () { return api('deleteOrg', { id: o.id }).then(function () { S.cases = null; toast('اتمسحت'); viewOrgs(); }); } },
@@ -1217,7 +1219,7 @@
       $$('#ul button[data-del]').forEach(function (b) {
         b.onclick = function () {
           var u = users.filter(function (x) { return x.id === b.dataset.del; })[0];
-          openModal('مسح المستخدم', '<p>هيتمسح حساب <b>' + esc(u.name) + '</b> (<span class="ltr">' + esc(u.username) + '</span>) نهائي ومش هيقدر يدخل تاني. الحالات والنماذج اللي عملها هتفضل زي ما هي.</p>', [
+          openModal('مسح المستخدم', '<p>هيتمسح حساب <b>' + esc(u.name) + '</b> (<span class="ltr">' + esc(u.username) + '</span>) ومش هيقدر يدخل تاني. الحالات والنماذج اللي عملها هتفضل زي ما هي. ' + TRASH_NOTE() + '</p>', [
             { label: 'امسح', cls: 'primary', onClick: function () { return api('deleteUser', { id: u.id }).then(function () { toast('اتمسح'); viewUsers(); }); } },
             { label: 'إلغاء' }
           ]);
@@ -1279,6 +1281,53 @@
           .then(function () { toast('اتحفظ'); b.disabled = false; }).catch(function (e) { toast(e.message, true); b.disabled = false; });
       };
     }).catch(function (e) { $('#cn').innerHTML = esc(e.message); });
+  }
+
+  /* ======================= trash (owner only) ======================= */
+
+  function TRASH_NOTE() {
+    return S.user.isOwner ? 'وهيتنقل للمحذوفات وتقدر ترجّعه من هناك.' : 'وهيتنقل للمحذوفات، وصاحب الحساب بس اللي يقدر يرجّعه.';
+  }
+
+  var TRASH_ICON = { case: '📁', media: '🖼️', doc: '📄', user: '👤', org: '🏢' };
+
+  function viewTrash() {
+    var main = shell('trash');
+    main.innerHTML = '<div class="row"><h1>المحذوفات</h1></div>' +
+      '<p class="muted">أي حاجة بتتمسح من الأبلكيشن بتيجي هنا، وإنت بس اللي شايف الصفحة دي. الصور والفيديوهات والنماذج بتفضل في سلة Drive لمدة 30 يوم بس، فرجّعها قبل كده.</p>' +
+      '<div id="tl"><div class="spinner"></div></div>';
+    api('listTrash').then(function (items) {
+      if (!items.length) { $('#tl').innerHTML = '<div class="empty">المحذوفات فاضية</div>'; return; }
+      $('#tl').innerHTML = '<div class="doc-list">' + items.map(function (t) {
+        var days = Math.floor((Date.now() - new Date(t.at)) / 86400000);
+        var warn = (t.kind === 'case' || t.kind === 'media' || t.kind === 'doc') && days >= 23
+          ? '<span class="chip vis-off">فاضل ' + Math.max(0, 30 - days) + ' يوم والملفات تتمسح من Drive</span>' : '';
+        return '<div class="doc-row trash-row" data-id="' + esc(t.id) + '"><span class="ic">' + (TRASH_ICON[t.kind] || '🗑️') + '</span>' +
+          '<div style="flex:1;min-width:200px"><div class="nm">' + esc(t.label) + ' <span class="chip">' + esc(t.kindName) + '</span> ' + warn + '</div>' +
+          '<div class="muted small">اتمسح ' + esc(fmtDT(t.at)) + (t.by ? ' · بواسطة ' + esc(t.by) : '') + '</div></div>' +
+          '<button class="btn sm primary" data-act="restore">↩︎ استرجاع</button>' +
+          '<button class="btn sm danger" data-act="purge">مسح نهائي</button></div>';
+      }).join('') + '</div>';
+      $$('#tl .trash-row').forEach(function (row) {
+        var t = items.filter(function (x) { return x.id === row.dataset.id; })[0];
+        $('[data-act=restore]', row).onclick = function () {
+          var b = this; b.disabled = true; b.textContent = 'بيترجع…';
+          api('restoreTrash', { id: t.id }).then(function (res) {
+            S.cases = null; S.caseCache = {}; S.cur = null;
+            if (res.lostFiles) toast('اترجع، بس ' + res.lostFiles + ' ملف كانوا اتمسحوا من Drive نهائي', true);
+            else toast('اترجع ✓');
+            if (t.kind === 'org' || t.kind === 'user') api('me').then(function (d) { S.orgs = d.orgs; }).catch(function () { /* ignore */ });
+            viewTrash();
+          }).catch(function (e) { toast(e.message, true); b.disabled = false; b.textContent = '↩︎ استرجاع'; });
+        };
+        $('[data-act=purge]', row).onclick = function () {
+          openModal('مسح نهائي', '<p><b>' + esc(t.label) + '</b> هيتمسح من المحذوفات ومش هتقدر ترجّعه تاني. متأكد؟</p>', [
+            { label: 'امسح نهائي', cls: 'primary', onClick: function () { return api('purgeTrash', { id: t.id }).then(function () { toast('اتمسح نهائي'); viewTrash(); }); } },
+            { label: 'إلغاء' }
+          ]);
+        };
+      });
+    }).catch(function (e) { $('#tl').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
 
   function viewAccount() {

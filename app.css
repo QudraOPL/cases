@@ -289,3 +289,7 @@ ol.visits .gap { color: var(--muted); font-size: 12px; }
 .vis-choice .ic { font-size: 26px; }
 .vis-choice b { color: var(--navy); font-weight: 600; }
 .vis-choice small { color: var(--muted); font-size: 12px; }
+
+/* trash */
+.trash-row { cursor: default; }
+.trash-row:hover { outline: none; }
