@@ -20,7 +20,7 @@
     'لسه محتاج تحط لينك الـ Apps Script في ملف': 'You still need to put the Apps Script link in',
     'اسم المستخدم': 'Username', 'الباسورد': 'Password', 'سجّل دخول تاني': 'Please sign in again',
     'مفيش اتصال بالسيرفر. اتأكد من النت وجرب تاني.': 'Can’t reach the server. Check your connection and try again.',
-    'رجوع للحالات': 'Back to cases', 'أدمن': 'Admin', 'موظف': 'Staff', 'جهة': 'Organization',
+    'رجوع للحالات': 'Back to cases', 'شاهد شرح الأبلكيشن': 'Watch the app tutorial', 'فيديو أقل من دقيقة': 'A video under a minute', 'إغلاق': 'Close', 'أدمن': 'Admin', 'موظف': 'Staff', 'جهة': 'Organization',
     // ---- statuses & visits
     'تقييم': 'Assessment', 'قياس': 'Measurement', 'تصنيع': 'Manufacturing', 'بروفة': 'Fitting', 'تسليم': 'Delivery', 'متابعة': 'Follow-up',
     'البروفات': 'Fittings', 'المتابعات': 'Follow-ups', 'البروفات والمتابعات': 'Fittings & follow-ups',

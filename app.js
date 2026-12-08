@@ -123,6 +123,23 @@
     }
   }
 
+  // Tutorial video on the login screen: Arabic or English, wide or vertical
+  function openTutorial() {
+    var lang = window.I18N && I18N.en ? 'en' : 'ar';
+    var mobile = window.matchMedia('(max-width: 760px), (orientation: portrait) and (max-width: 1100px)').matches;
+    var name = 'assets/tutorial/' + lang + '-' + (mobile ? 'mobile' : 'desktop');
+    var bg = document.createElement('div');
+    bg.className = 'tut-bg' + (mobile ? ' tut-v' : '');
+    bg.innerHTML = '<div class="tut-box"><button type="button" class="tut-x" title="إغلاق">✕</button>' +
+      '<video src="' + name + '.mp4?v=1" poster="' + name + '.jpg?v=1" controls autoplay playsinline preload="auto"></video></div>';
+    function close() { var v = bg.querySelector('video'); v.pause(); v.removeAttribute('src'); v.load(); bg.remove(); document.removeEventListener('keydown', onKey); }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    bg.addEventListener('click', function (e) { if (e.target === bg) close(); });
+    bg.querySelector('.tut-x').onclick = close;
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(bg);
+  }
+
   function renderLogin() {
     S.token = null; S.user = null;
     window.removeEventListener('hashchange', route);
@@ -135,7 +152,10 @@
       '<label class="f"><span>الباسورد</span><input class="i ltr" type="password" name="password" autocomplete="current-password" required></label>' +
       '<div class="err" id="lerr"></div>' +
       '<button class="btn primary" type="submit">دخول</button>' +
-      '</form>' + I18N.button('login-lang') + '</div></div>';
+      '</form>' +
+      '<button type="button" class="tut-btn" id="tutBtn"><span class="tut-play"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span><span><b>شاهد شرح الأبلكيشن</b><small>فيديو أقل من دقيقة</small></span></button>' +
+      I18N.button('login-lang') + '</div></div>';
+    $('#tutBtn').onclick = openTutorial;
     $('#lf').addEventListener('submit', function (e) {
       e.preventDefault();
       var btn = $('#lf button'); btn.disabled = true; $('#lerr').textContent = '';
