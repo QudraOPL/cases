@@ -1,0 +1,221 @@
+/* Qudra Cases — Arabic / English switch.
+ * Arabic is the source language. In English mode every Arabic text node and
+ * placeholder/title on the page is swapped for its English version as it appears.
+ * The printable forms (.fpage / #print-root) are never touched: documents stay Arabic. */
+(function () {
+  var KEY = 'qudra_lang';
+  var L = 'ar';
+  try { L = localStorage.getItem(KEY) === 'en' ? 'en' : 'ar'; } catch (e) { /* private mode */ }
+
+  var D = {
+    // ---- navigation / common
+    'الحالات': 'Cases', 'الجهات': 'Organizations', 'المستخدمين': 'Users', 'الإعدادات': 'Settings', 'المحذوفات': 'Trash',
+    'حسابي': 'My account', 'خروج': 'Log out', 'دخول': 'Sign in', 'رجوع': 'Back', 'حفظ': 'Save', 'إلغاء': 'Cancel', 'مسح': 'Delete',
+    'تعديل': 'Edit', 'تحميل': 'Download', 'طباعة': 'Print', 'تغيير': 'Change', 'توليد': 'Generate', 'امسح': 'Delete', 'أيوه امسح': 'Yes, delete',
+    'اتحفظ': 'Saved', 'اتمسح': 'Deleted', 'اتمسحت': 'Deleted', 'اترجع ✓': 'Restored ✓', 'اترفع ✓': 'Uploaded ✓', 'بيتجهز…': 'Preparing…',
+    'بيترجع…': 'Restoring…', 'بيتحمّل…': 'Loading…', 'جرب تاني': 'Try again', 'إغلاق ✕': 'Close ✕', 'لسه مفيش': 'Nothing yet', 'متأكد؟': 'Are you sure?',
+    'دوس تاني للتأكيد': 'Tap again to confirm', 'متأكد؟ دوس تاني للمسح': 'Sure? Tap again to delete', 'ملاحظات': 'Notes', 'ملاحظة (اختياري)': 'Note (optional)',
+    'التاريخ': 'Date', 'الاسم': 'Name', 'النوع': 'Role', 'الحالة': 'Status', 'تليفون': 'Phone', 'اليوزرز': 'Users', 'لأ': 'No',
+    'ملفات الحالات · مركز قدرة للأطراف الصناعية': 'Case files · Qudra Prosthetics Center',
+    'لسه محتاج تحط لينك الـ Apps Script في ملف': 'You still need to put the Apps Script link in',
+    'اسم المستخدم': 'Username', 'الباسورد': 'Password', 'سجّل دخول تاني': 'Please sign in again',
+    'مفيش اتصال بالسيرفر. اتأكد من النت وجرب تاني.': 'Can’t reach the server. Check your connection and try again.',
+    'رجوع للحالات': 'Back to cases', 'أدمن': 'Admin', 'موظف': 'Staff', 'جهة': 'Organization',
+    // ---- statuses & visits
+    'تقييم': 'Assessment', 'قياس': 'Measurement', 'تصنيع': 'Manufacturing', 'بروفة': 'Fitting', 'تسليم': 'Delivery', 'متابعة': 'Follow-up',
+    'البروفات': 'Fittings', 'المتابعات': 'Follow-ups', 'البروفات والمتابعات': 'Fittings & follow-ups',
+    '✓ جت': '✓ Attended', '✗ مجتش': '✗ Missed', 'لسه متحددش': 'Not set yet', 'حفظ المواعيد': 'Save dates', 'اتحفظت المواعيد': 'Dates saved',
+    'اتسجل إن الحالة جت': 'Marked as attended', 'اتسجل إن الحالة مجتش': 'Marked as missed', 'اتشال التسجيل': 'Attendance cleared',
+    'الجهة بتشوف المواعيد والحضور عشان تعرف التأخير من فين': 'The organization sees the dates and attendance, so it can tell where delays come from',
+    // ---- cases list / case page
+    'حالة جديدة': 'New case', '+ حالة جديدة': '+ New case', 'كل الجهات': 'All organizations', 'بدون جهة': 'No organization', 'الكل': 'All',
+    'بحث بالاسم أو التليفون أو رقم الملف أو الرقم القومي': 'Search by name, phone, file number or national ID',
+    'مفيش حالات بالبحث ده': 'No cases match this search', 'لسه مفيش حالات متسجلة': 'No cases registered yet',
+    'اسم العميل *': 'Client name *', 'اسم العميل': 'Client name', 'رقم التليفون': 'Phone number', 'الرقم القومي': 'National ID',
+    'ولي الأمر (لو موجود)': 'Guardian (if any)', 'ولي الأمر': 'Guardian', 'الجهة': 'Organization', 'نوع الطرف': 'Prosthesis type',
+    'اختار الجهة': 'Choose organization', 'بدون جهة (عميل مباشر)': 'No organization (direct client)',
+    'فوق الركبة': 'Above knee', 'تحت الركبة': 'Below knee', 'طرف علوي': 'Upper limb', 'أخرى': 'Other',
+    'تعديل بيانات الحالة': 'Edit case details', 'تعديل البيانات': 'Edit details', 'مسح الحالة': 'Delete case', 'تحديث الحالة': 'Update status',
+    'اتحدثت الحالة': 'Status updated', 'الحالة والبيانات': 'Case & details', 'الصور والفيديوهات': 'Photos & videos', 'النماذج': 'Documents',
+    'بيانات العميل': 'Client details', 'رقم الملف': 'File no.', 'تاريخ التسجيل': 'Registered on', 'سجل الحالة': 'Case history', 'تسجيل الحالة': 'Case registered',
+    'ارفع صور أو فيديوهات': 'Upload photos or videos',
+    'اسحب الملفات هنا أو دوس للاختيار — من الموبايل تقدر تصور على طول': 'Drag files here or tap to choose — on a phone you can take a photo directly',
+    'لسه مفيش صور أو فيديوهات في الفولدر ده': 'No photos or videos in this folder yet', 'الملف جاهز، دوس تحميل': 'File ready, tap Download',
+    'لسه مفيش نماذج للحالة دي': 'No documents for this case yet', 'تحميل PDF': 'Download PDF',
+    // ---- documents
+    'نموذج استلام نهائي': 'Final delivery form', 'استلام نهائي': 'Final delivery', 'كارت ضمان': 'Warranty card', 'إيصال دفع': 'Payment receipt',
+    'حفظ وطباعة': 'Save & print', 'بيانات العميل متملية جاهزة': 'Client details are pre-filled', 'رقم الإيصال بيطلع أوتوماتيك': 'Receipt number is generated automatically',
+    'رقم الكارت وتاريخ الانتهاء أوتوماتيك': 'Card number and expiry date are automatic', 'بيظهر بعد الحفظ': 'appears after saving',
+    'اتحفظ ✓ ونسخة PDF بتتحفظ في فولدر الحالة': 'Saved ✓ — a PDF copy is being saved to the case folder',
+    'مكتبة الـ PDF متحملتش، اتأكد من النت': 'The PDF library didn’t load, check your connection',
+    'الملف اتحمّل، ارفقه في المحادثة': 'File downloaded — attach it in the chat',
+    'النموذج ده يظهر للجهة؟': 'Show this document to the organization?', 'يظهر للجهة': 'Visible to organization', 'ميظهرش للجهة': 'Hidden from organization',
+    'للمركز بس': 'Center only', 'تقدر تشوفه': 'can see it', '👁 ظاهر للجهة': '👁 Visible to org', '🔒 مخفي عن الجهة': '🔒 Hidden from org',
+    'هتشوف النموذج ده في ملف الحالة وتقدر تطبعه وتحمّله، ولا يفضل جوه المركز بس؟': 'will see this document in the case file and can print and download it — or should it stay inside the center only?',
+    'اسم المستلم': 'Received by', 'رقم الإيصال': 'Receipt no.', 'وذلك مقابل': 'For', 'طريقة الدفع': 'Payment method', 'كاش': 'Cash',
+    'فيزا / كارت': 'Visa / card', 'InstaPay / تحويل بنكي': 'InstaPay / bank transfer', 'محفظة إلكترونية': 'Mobile wallet',
+    'الإجمالي': 'Total', 'المدفوع': 'Paid', 'المتبقي': 'Remaining', 'احسب المتبقي أوتوماتيك': 'Calculate remaining automatically',
+    'المبلغ المدفوع بالحروف': 'Amount in words', 'المدفوع قبل كده للحالة دي:': 'Previously paid for this case:',
+    '· الإجمالي حسب آخر إيصال:': '· total per last receipt:', 'إجمالي المدفوع:': 'Total paid:', 'جنيه': 'EGP',
+    'الضمان': 'Warranty', 'مدة الضمان': 'Warranty period', 'رقم الكارت': 'Card no.', 'رقم كارت الضمان': 'Warranty card no.', 'ينتهي الضمان في': 'Warranty ends on',
+    'تاريخ الاستلام': 'Delivery date', 'تاريخ التركيب': 'Fitting date', 'الأخصائي المسؤول': 'Responsible specialist', 'ميعاد أول متابعة': 'First follow-up date',
+    'المكونات': 'Components', 'المكوّن': 'Component', 'الماركة / الموديل': 'Brand / model', 'الرقم المسلسل / الكود': 'Serial no. / code',
+    'السوكت': 'Socket', 'القدم': 'Foot', 'الركبة': 'Knee', 'اللاينر': 'Liner', 'الوصلات والمواسير': 'Adapters & pylons', 'رقم الطرف / الكود': 'Prosthesis no. / code',
+    'لو أخرى، اكتب النوع': 'If other, write the type', 'تم مع العميل': 'Done with the client',
+    'تجربة الطرف والتأكد من المقاس والضبط': 'Trial fitting and checking size and alignment',
+    'تدريب العميل على اللبس والخلع والمشي': 'Training the client to put on, take off and walk',
+    'شرح طريقة النضافة والعناية بالطرف': 'Explaining cleaning and care of the prosthesis',
+    'تسليم كارت الضمان وشرح شروطه': 'Handing over the warranty card and explaining its terms',
+    'سنة': '1 year', 'سنتين': '2 years', 'شهر': '1 month', 'شهرين': '2 months',
+    // ---- WhatsApp
+    'ابعت على واتساب': 'Send on WhatsApp', 'واتساب': 'WhatsApp', 'ابعت لينك': 'Send link', 'ابعت الملف': 'Send file', 'رقم تاني': 'Another number',
+    'لينك': 'Link', 'ملف': 'File', 'اكتب رقم واتساب صحيح': 'Enter a valid WhatsApp number', '(مفيش رقم متسجل)': '(no number saved)',
+    ': الرسالة بتتبعت جاهزة ومعاها لينك الـ PDF، وأي حد معاه اللينك يقدر يفتحه.': ': the message goes ready with a link to the PDF; anyone with the link can open it.',
+    ': الـ PDF بيتحمّل عندك والمحادثة بتفتح، وإنت ترفقه بنفسك.': ': the PDF downloads on your device and the chat opens; you attach it yourself.',
+    // ---- organizations / users
+    'جهة جديدة': 'New organization', '+ جهة جديدة': '+ New organization', 'اسم الجهة *': 'Organization name *', 'تعديل الجهة': 'Edit organization', 'مسح الجهة': 'Delete organization',
+    'لسه مفيش جهات': 'No organizations yet', 'الجهة ملهاش يوزرز': 'The organization has no users', 'الجهة ملهاش حالات': 'The organization has no cases',
+    'شغال': 'Active', 'شغالة': 'Active', 'موقوف': 'Disabled', 'موقوفة': 'Disabled', 'الحساب شغال': 'Account active',
+    'الجهة شغالة (لو شلتها، يوزرز الجهة مش هيقدروا يدخلوا)': 'Organization active (if unchecked, its users can’t sign in)',
+    'كل جهة ليها يوزرز بتشوف حالاتها بس. اعمل الجهة هنا، وبعدين اعملها يوزر من صفحة المستخدمين.': 'Each organization has users who see only its cases. Create the organization here, then give it a user from the Users page.',
+    'مستخدم جديد': 'New user', '+ مستخدم جديد': '+ New user', 'تعديل المستخدم': 'Edit user', 'مسح المستخدم': 'Delete user',
+    'اسم المستخدم (إنجليزي)': 'Username (English)', 'الباسورد (6 حروف على الأقل)': 'Password (at least 6 characters)',
+    'باسورد جديد (سيبه فاضي لو مش عايز تغيّره)': 'New password (leave empty to keep it)',
+    '— ابعت اليوزر والباسورد للشخص بنفسك': '— send the username and password to the person yourself',
+    ': كل حاجة ·': ': everything ·', ': يسجل حالات ويرفع ملفات ويعمل نماذج ·': ': registers cases, uploads files and makes documents ·',
+    ': يشوف حالات جهته بس من غير تعديل': ': sees only their organization’s cases, read-only',
+    // ---- account / settings
+    'تغيير الباسورد': 'Change password', 'الباسورد الحالي': 'Current password', 'الباسورد الجديد': 'New password', 'اتغير الباسورد': 'Password changed',
+    'الترقيم الأوتوماتيك': 'Automatic numbering', 'اكتب': 'Enter the', 'آخر رقم ملف': 'last file number',
+    'استخدمته في الورق، والأبلكيشن هيكمل من الرقم اللي بعده. النماذج كلها بتاخد رقم ملف الحالة: إقرار التسليم وكارت الضمان بنفس الرقم (Q-0001)، والإيصالات بالترتيب (Q-0001-1، Q-0001-2…).':
+      'you used on paper, and the app continues from the next one. All documents use the case’s file number: the delivery form and warranty card get the same number (Q-0001), and receipts go in order (Q-0001-1, Q-0001-2…).',
+    // ---- trash
+    'المحذوفات فاضية': 'Trash is empty', '↩︎ استرجاع': '↩︎ Restore', 'مسح نهائي': 'Delete forever', 'امسح نهائي': 'Delete forever', 'اتمسح نهائي': 'Deleted forever',
+    'أي حاجة بتتمسح من الأبلكيشن بتيجي هنا، وإنت بس اللي شايف الصفحة دي. الصور والفيديوهات والنماذج بتفضل في سلة Drive لمدة 30 يوم بس، فرجّعها قبل كده.':
+      'Anything deleted in the app comes here, and only you can see this page. Photos, videos and documents stay in the Drive trash for 30 days only, so restore them before then.',
+    'حالة': 'Case', 'صورة / فيديو': 'Photo / video', 'نموذج': 'Document', 'مستخدم': 'User',
+    // ---- server messages
+    'الحساب موقوف': 'This account is disabled', 'انتهت الجلسة، سجّل دخول تاني': 'Session expired, please sign in again', 'حساب الجهة موقوف': 'This organization’s account is disabled',
+    'لازم تسجل دخول': 'Please sign in', 'اسم المستخدم أو الباسورد غلط': 'Wrong username or password', 'الباسورد الحالي غلط': 'Current password is wrong',
+    'مش مسموح لك تعمل كده': 'You’re not allowed to do that', 'مش مسموح': 'Not allowed', 'اختار نوع المستخدم': 'Choose the user role',
+    'اسم المستخدم ده موجود قبل كده': 'This username already exists', 'اسم المستخدم: حروف إنجليزي صغيرة وأرقام بس (3 حروف على الأقل)': 'Username: lowercase English letters and numbers only (at least 3)',
+    'اكتب اسم الجهة': 'Enter the organization name', 'اكتب اسم العميل': 'Enter the client name', 'البيانات كبيرة': 'Data too large', 'الجزء كبير': 'Chunk too large',
+    'الجهة مش موجودة': 'Organization not found', 'الحالة بتاعته اتمسحت هي كمان. رجّع الحالة الأول': 'Its case was deleted too. Restore the case first',
+    'حالة غير معروفة': 'Unknown status', 'ملف فاضي': 'Empty file', 'مينفعش تشيل صلاحية الأدمن من نفسك': 'You can’t remove your own admin role',
+    'مينفعش تمسح حسابك إنت': 'You can’t delete your own account', 'نوع نموذج غير معروف': 'Unknown document type',
+    'محاولات كتير غلط. استنى ربع ساعة وجرب تاني.': 'Too many failed attempts. Wait 15 minutes and try again.', 'الحالة مش موجودة': 'Case not found',
+    'العنصر مش موجود في المحذوفات': 'Item not found in Trash', 'المستخدم مش موجود': 'User not found', 'الملف مش موجود': 'File not found',
+    'النموذج مش موجود': 'Document not found', 'انتهت مدة الرفع، جرب تاني': 'Upload expired, try again', 'الباسورد لازم يكون 6 حروف على الأقل': 'Password must be at least 6 characters'
+  };
+
+  // Phrases that may sit inside a longer text node (modals that mix names and sentences)
+  var SUBS = {
+    'هتتمسح الحالة': 'This will delete the case', 'وكل بياناتها.': 'and all its data.',
+    'وهيتنقل للمحذوفات وتقدر ترجّعه من هناك.': 'It moves to Trash and you can restore it from there.',
+    'وهيتنقل للمحذوفات، وصاحب الحساب بس اللي يقدر يرجّعه.': 'It moves to Trash, and only the account owner can restore it.',
+    'هتتمسح جهة': 'This will delete the organization', 'يوزرز الجهة (': 'The organization’s users (',
+    ') هيتمسحوا ومش هيقدروا يدخلوا تاني': ') will be deleted and won’t be able to sign in', 'حالاتها (': 'Its cases (',
+    'مش هتتمسح': 'won’t be deleted', '، هتفضل موجودة وتبقى «بدون جهة»': '; they stay, under “No organization”',
+    'هيتمسح حساب': 'This will delete the account of', ') ومش هيقدر يدخل تاني. الحالات والنماذج اللي عملها هتفضل زي ما هي.': ') and they won’t be able to sign in. Cases and documents they created stay as they are.',
+    'هيتمسح من المحذوفات ومش هتقدر ترجّعه تاني. متأكد؟': 'will be removed from Trash and can’t be restored. Are you sure?',
+    'هتشوف النموذج ده في ملف الحالة وتقدر تطبعه وتحمّله، ولا يفضل جوه المركز بس؟': 'will see this document in the case file and can print and download it — or should it stay inside the center only?',
+    'تقدر تشوفه': 'can see it',
+    'متأكد؟': 'Are you sure?', 'مركز قدرة للأطراف الصناعية': 'Qudra Prosthetics Center',
+    'نموذج استلام نهائي': 'Final delivery form', 'كارت ضمان': 'Warranty card', 'إيصال دفع': 'Payment receipt'
+  };
+
+  function period(p) {
+    var m;
+    if (D[p]) return D[p];
+    if ((m = p.match(/^(\d+) سنين$/))) return m[1] + ' years';
+    if ((m = p.match(/^(\d+) (?:شهور|شهر)$/))) return m[1] + ' months';
+    return p;
+  }
+  function days(p) {
+    var m;
+    if (p === 'يوم') return '1 day'; if (p === 'يومين') return '2 days';
+    if ((m = p.match(/^(\d+) (?:أيام|يوم)$/))) return m[1] + ' days';
+    return p;
+  }
+  function t1(s) { return D[s] || s; }
+
+  var P = [
+    [/^(.*) · (أدمن|موظف|جهة)$/, function (m) { return m[1] + ' · ' + t1(m[2]); }],
+    [/^المدفوع قبل كده للحالة دي: (.+) جنيه$/, function (m) { return 'Previously paid for this case: EGP ' + m[1]; }],
+    [/^· الإجمالي حسب آخر إيصال: (.+) · المتبقي:$/, function (m) { return '· total per last receipt: ' + m[1] + ' · remaining:'; }],
+    [/^(.+) بيظهر بعد الحفظ$/, function (m) { return t1(m[1]) + ' appears after saving'; }],
+    [/^(\d+ (?:شهور|شهر|سنين))$/, function (m) { return period(m[1]); }],
+    [/^· (.+)$/, function (m) { return '· ' + tr(m[1]); }],
+    [/^(بروفة|متابعة) (\d+)$/, function (m) { return t1(m[1]) + ' ' + m[2]; }],
+    [/^(بروفة|متابعة|غياب) ×(\d+)$/, function (m) { return ({ 'بروفة': 'Fittings', 'متابعة': 'Follow-ups', 'غياب': 'Missed' })[m[1]] + ' ×' + m[2]; }],
+    [/^عدد (.+)$/, function (m) { return 'Number of ' + t1(m[1]).toLowerCase(); }],
+    [/^بعد (.+) من اللي قبلها$/, function (m) { return days(m[1]) + ' after the previous one'; }],
+    [/^(.+) جديد$/, function (m) { return 'New ' + t1(m[1]).toLowerCase(); }],
+    [/^في الانتظار · (.+)$/, function (m) { return 'Waiting · ' + m[1]; }],
+    [/^بيترفع… (\d+)%$/, function (m) { return 'Uploading… ' + m[1] + '%'; }],
+    [/^فشل: (.*)$/, function (m) { return 'Failed: ' + tr(m[1]); }],
+    [/^آخر تحديث: (.*)$/, function (m) { return 'Last updated: ' + m[1]; }],
+    [/^الجهة: (.*)$/, function (m) { return 'Organization: ' + m[1]; }],
+    [/^العميل: (.*)$/, function (m) { return 'Client: ' + m[1]; }],
+    [/^مدفوع ([\d,.]+) جنيه(?: · متبقي ([\d,.]+))?(?: · (.+))?$/, function (m) { return 'Paid EGP ' + m[1] + (m[2] ? ' · remaining ' + m[2] : '') + (m[3] ? ' · ' + m[3] : ''); }],
+    [/^ضمان (.+?)(?: · لحد (.+))?$/, function (m) { return period(m[1]) + ' warranty' + (m[2] ? ' · until ' + m[2] : ''); }],
+    [/^· لحد (.+)$/, function (m) { return '· until ' + m[1]; }],
+    [/^اتسجلت الحالة واتعملها فولدر (.+)$/, function (m) { return 'Case registered and its folder created: ' + m[1]; }],
+    [/^اترجع، بس (\d+) ملف كانوا اتمسحوا من Drive نهائي$/, function (m) { return 'Restored, but ' + m[1] + ' file(s) were already deleted from Drive for good'; }],
+    [/^فاضل (\d+) يوم والملفات تتمسح من Drive$/, function (m) { return m[1] + ' days left before the files are deleted from Drive'; }],
+    [/^(.+) · بواسطة (.+)$/, function (m) { return tr(m[1]) + ' · by ' + m[2]; }],
+    [/^(.*\d{1,2}:\d{2}) ([مص])$/, function (m) { return m[1] + (m[2] === 'م' ? ' PM' : ' AM'); }]
+  ];
+  var SUBKEYS = Object.keys(SUBS).sort(function (a, b) { return b.length - a.length; });
+  var AR = /[؀-ۿ]/;
+
+  function tr(s) {
+    if (L !== 'en' || !s || !AR.test(s)) return s;
+    var m = s.match(/^(\s*)([\s\S]*?)(\s*)$/), core = m[2], out = D[core];
+    if (out == null) {
+      for (var i = 0; i < P.length; i++) { var r = core.match(P[i][0]); if (r) { out = P[i][1](r); break; } }
+    }
+    if (out == null) {
+      out = core;
+      SUBKEYS.forEach(function (k) { if (out.indexOf(k) >= 0) out = out.split(k).join(SUBS[k]); });
+    }
+    return m[1] + out + m[3];
+  }
+
+  function skip(el) { return el && el.closest && el.closest('.fpage, #print-root, [data-noi18n]'); }
+  function doNode(n) {
+    if (n.nodeType === 3) {
+      if (!AR.test(n.nodeValue) || skip(n.parentElement)) return;
+      var v = tr(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v;
+    } else if (n.nodeType === 1) {
+      if (skip(n)) return;
+      ['placeholder', 'title', 'aria-label'].forEach(function (a) { var v = n.getAttribute(a); if (v && AR.test(v)) n.setAttribute(a, tr(v)); });
+      if (n.tagName === 'INPUT' && (n.type === 'button' || n.type === 'submit') && AR.test(n.value)) n.value = tr(n.value);
+      var w = document.createTreeWalker(n, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+      var x; while ((x = w.nextNode())) { if (x.nodeType === 3) doNode(x); else if (x.nodeType === 1) { if (skip(x)) continue; ['placeholder', 'title', 'aria-label'].forEach(function (a) { var v = x.getAttribute(a); if (v && AR.test(v)) x.setAttribute(a, tr(v)); }); } }
+    }
+  }
+
+  window.I18N = {
+    lang: L, en: L === 'en', t: tr,
+    toggle: function () { try { localStorage.setItem(KEY, L === 'en' ? 'ar' : 'en'); } catch (e) { /* ignore */ } location.reload(); },
+    button: function (cls) { return '<button type="button" class="langbtn ' + (cls || '') + '" data-noi18n onclick="I18N.toggle()">' + (L === 'en' ? 'عربي' : 'English') + '</button>'; }
+  };
+
+  if (L === 'en') {
+    document.documentElement.lang = 'en';
+    document.documentElement.dir = 'ltr';
+    document.title = 'Qudra · Case files';
+    var start = function () {
+      doNode(document.body);
+      new MutationObserver(function (list) {
+        list.forEach(function (r) {
+          if (r.type === 'characterData') doNode(r.target);
+          else if (r.type === 'attributes') doNode(r.target);
+          else r.addedNodes.forEach(doNode);
+        });
+      }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'title'] });
+    };
+    if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+  }
+})();

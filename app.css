@@ -293,3 +293,12 @@ ol.visits .gap { color: var(--muted); font-size: 12px; }
 /* trash */
 .trash-row { cursor: default; }
 .trash-row:hover { outline: none; }
+
+/* ---- language switch ---- */
+.login .login-lang { display: block; margin: 16px auto 0; background: none; border: 1px solid var(--line); color: var(--navy); border-radius: 10px; padding: 7px 16px; font: inherit; font-size: 13px; cursor: pointer; }
+.topbar .who .langbtn { font: inherit; font-size: 12px; }
+[dir=ltr] .status-track .st::before { right: auto; left: 50%; }
+[dir=ltr] .status-track .st .dot { right: auto; left: calc(50% - 8px); }
+[dir=ltr] .back { transform: scaleX(-1); }
+[dir=ltr] .fpage, [dir=ltr] #print-root { direction: rtl; }
+[dir=ltr] input.i:not(.ltr), [dir=ltr] textarea.i, [dir=ltr] .case-head h1, [dir=ltr] .case-card .nm { unicode-bidi: plaintext; }

@@ -34,7 +34,7 @@
     if (!iso) return '';
     var d = new Date(iso);
     if (isNaN(d)) return iso;
-    var hh = d.getHours(), ap = hh >= 12 ? 'م' : 'ص';
+    var EN = window.I18N && I18N.en, hh = d.getHours(), ap = hh >= 12 ? (EN ? 'PM' : 'م') : (EN ? 'AM' : 'ص');
     hh = hh % 12 || 12;
     return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ' · ' + hh + ':' + pad(d.getMinutes()) + ' ' + ap;
   }
@@ -135,7 +135,7 @@
       '<label class="f"><span>الباسورد</span><input class="i ltr" type="password" name="password" autocomplete="current-password" required></label>' +
       '<div class="err" id="lerr"></div>' +
       '<button class="btn primary" type="submit">دخول</button>' +
-      '</form></div></div>';
+      '</form>' + I18N.button('login-lang') + '</div></div>';
     $('#lf').addEventListener('submit', function (e) {
       e.preventDefault();
       var btn = $('#lf button'); btn.disabled = true; $('#lerr').textContent = '';
@@ -173,7 +173,7 @@
     $('#app').innerHTML =
       '<header class="topbar"><a href="#/cases"><img class="logo" src="assets/logo-white.png" alt="qudra"></a>' +
       '<nav>' + nav.map(function (n) { return '<a href="' + n[1] + '"' + (n[0] === active ? ' class="on"' : '') + '>' + n[2] + '</a>'; }).join('') + '</nav>' +
-      '<div class="who"><span>' + who + '</span><button id="lo">خروج</button></div></header><main id="main"></main>';
+      '<div class="who"><span>' + who + '</span>' + I18N.button() + '<button id="lo">خروج</button></div></header><main id="main"></main>';
     $('#lo').onclick = logout;
     return $('#main');
   }
@@ -298,8 +298,8 @@
       '<label class="f"><span>ولي الأمر (لو موجود)</span><input class="i" name="guardian"></label>' +
       '<div class="grid2"><label class="f"><span>الجهة</span><select class="i" name="orgId">' + orgOpts + '</select></label>' +
       '<label class="f"><span>نوع الطرف</span><select class="i" name="prosthesisType"><option value="">—</option>' +
-      PROSTHESIS.map(function (p) { return '<option>' + p + '</option>'; }).join('') + '</select></label></div>' +
-      (c.id ? '' : '<label class="f"><span>الحالة</span><select class="i" name="status">' + S.statuses.map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('') + '</select></label>') +
+      PROSTHESIS.map(function (p) { return '<option value="' + p + '">' + p + '</option>'; }).join('') + '</select></label></div>' +
+      (c.id ? '' : '<label class="f"><span>الحالة</span><select class="i" name="status">' + S.statuses.map(function (s) { return '<option value="' + esc(s) + '">' + esc(s) + '</option>'; }).join('') + '</select></label>') +
       '<label class="f"><span>ملاحظات</span><textarea class="i" name="notes"></textarea></label></div>');
     ['name', 'phone', 'nationalId', 'guardian', 'orgId', 'prosthesisType', 'notes'].forEach(function (k) { if (c[k] != null) $('[name=' + k + ']', body).value = c[k]; });
     openModal(c.id ? 'تعديل بيانات الحالة' : 'حالة جديدة', body, [
@@ -494,10 +494,10 @@
         return '<div class="st ' + (i < ci ? 'done' : i === ci ? 'cur' : '') + '"><span class="dot"></span>' + esc(s) + '</div>';
       }).join('') + '</div>' +
       (isStaff() ? '<div class="row"><select class="i" id="ns" style="width:auto">' + S.statuses.map(function (s) {
-        return '<option' + (s === c.status ? ' selected' : '') + '>' + esc(s) + '</option>';
+        return '<option value="' + esc(s) + '"' + (s === c.status ? ' selected' : '') + '>' + esc(s) + '</option>';
       }).join('') + '</select><input class="i" id="nn" placeholder="ملاحظة (اختياري)" style="flex:1;min-width:180px"><button class="btn primary" id="ss">تحديث الحالة</button></div>' : '') +
       '</div><div id="vcard"></div><div class="two-col"><div class="card"><h2>بيانات العميل</h2><div class="grid2">' + info.map(function (r) {
-        return '<div><div class="muted small">' + r[0] + '</div><div' + (r[2] ? ' class="ltr" style="text-align:right"' : '') + '>' + (esc(r[1]) || '—') + '</div></div>';
+        return '<div><div class="muted small">' + r[0] + '</div><div' + (r[2] ? ' class="ltr" style="text-align:start"' : '') + '>' + (esc(r[1]) || '—') + '</div></div>';
       }).join('') + '</div>' + (c.notes ? '<div style="margin-top:14px"><div class="muted small">ملاحظات</div><div style="white-space:pre-wrap">' + esc(c.notes) + '</div></div>' : '') +
       '</div><div class="card"><h2>سجل الحالة</h2><ul class="log">' + d.log.map(function (l) {
         return '<li>' + chip(l.status) + '<div style="flex:1">' + (l.note ? esc(l.note) : '') + '<div class="when">' + esc(fmtDT(l.at)) + (l.by ? ' · ' + esc(l.by) : '') + '</div></div></li>';
