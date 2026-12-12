@@ -48,7 +48,7 @@
           { k: 'type.below', check: true, r: [385.3, 269.6, 398.1, 283.5] },
           { k: 'type.upper', check: true, r: [300.3, 269.6, 313.1, 283.5] },
           { k: 'type.other', check: true, r: [215.2, 269.6, 228.0, 283.5] },
-          { k: 'typeOther', r: [30.4, 268.6, 205, 284.5], size: 9.5 },
+          { k: 'typeOther', r: [30.4, 268.6, 176, 284.5], size: 9.5 },
           { k: 'warranty', r: [309.7, 463.0, 465, 480.0] },
           { k: 'warrantyCardNo', r: [30.4, 463.0, 185.7, 480.0], dir: 'ltr' },
           { k: 'done.fit', check: true, r: [555.2, 525.2, 568.0, 539.1] },

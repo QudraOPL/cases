@@ -8,7 +8,7 @@
 
   var S = { token: null, user: null, statuses: [], orgs: [], cases: null, cur: null, thumbs: {}, blobs: {}, caseCache: {} };
   var ROLE = { admin: 'أدمن', staff: 'موظف', org: 'جهة' };
-  var PROSTHESIS = ['فوق الركبة', 'تحت الركبة', 'طرف علوي', 'أخرى'];
+  var PROSTHESIS = ['فوق الركبة', 'تحت الركبة', 'مفصل الركبة', 'مفصل الحوض', 'فوق الكوع', 'تحت الكوع', 'أخرى'];
   var METHODS = [['cash', 'كاش'], ['card', 'فيزا / كارت'], ['transfer', 'InstaPay / تحويل بنكي'], ['wallet', 'محفظة إلكترونية']];
   var COMPONENTS = ['السوكت', 'الركبة', 'القدم', 'اللاينر', 'الوصلات والمواسير', 'أخرى'];
   var DOC_ICON = { delivery: '📋', warranty: '🛡️', receipt: '🧾' };
@@ -318,7 +318,7 @@
       '<label class="f"><span>ولي الأمر (لو موجود)</span><input class="i" name="guardian"></label>' +
       '<div class="grid2"><label class="f"><span>الجهة</span><select class="i" name="orgId">' + orgOpts + '</select></label>' +
       '<label class="f"><span>نوع الطرف</span><select class="i" name="prosthesisType"><option value="">—</option>' +
-      PROSTHESIS.map(function (p) { return '<option value="' + p + '">' + p + '</option>'; }).join('') + '</select></label></div>' +
+      PROSTHESIS.concat(c.prosthesisType && PROSTHESIS.indexOf(c.prosthesisType) < 0 ? [c.prosthesisType] : []).map(function (p) { return '<option value="' + esc(p) + '">' + esc(p) + '</option>'; }).join('') + '</select></label></div>' +
       (c.id ? '' : '<label class="f"><span>الحالة</span><select class="i" name="status">' + S.statuses.map(function (s) { return '<option value="' + esc(s) + '">' + esc(s) + '</option>'; }).join('') + '</select></label>') +
       '<label class="f"><span>ملاحظات</span><textarea class="i" name="notes"></textarea></label></div>');
     ['name', 'phone', 'nationalId', 'guardian', 'orgId', 'prosthesisType', 'notes'].forEach(function (k) { if (c[k] != null) $('[name=' + k + ']', body).value = c[k]; });
@@ -775,9 +775,13 @@
     var c = cd.case;
     var lastW = cd.docs.filter(function (x) { return x.type === 'warranty'; })[0];
     if (type === 'delivery') {
-      var t = { above: c.prosthesisType === 'فوق الركبة', below: c.prosthesisType === 'تحت الركبة', upper: c.prosthesisType === 'طرف علوي', other: c.prosthesisType === 'أخرى' };
+      // The paper form has 4 boxes: above knee, below knee, upper limb, other. Levels without their own box
+      // tick the nearest one and write the exact level on the line next to it.
+      var pt = c.prosthesisType || '', upper = pt === 'طرف علوي' || pt === 'فوق الكوع' || pt === 'تحت الكوع';
+      var t = { above: pt === 'فوق الركبة', below: pt === 'تحت الركبة', upper: upper, other: pt === 'أخرى' || pt === 'مفصل الركبة' || pt === 'مفصل الحوض' };
+      var typeOther = (pt === 'فوق الكوع' || pt === 'تحت الكوع' || pt === 'مفصل الركبة' || pt === 'مفصل الحوض') ? 'بتر ' + pt : '';
       return {
-        date: todayISO(), name: c.name, phone: c.phone, nationalId: c.nationalId, guardian: c.guardian, type: t, typeOther: '',
+        date: todayISO(), name: c.name, phone: c.phone, nationalId: c.nationalId, guardian: c.guardian, type: t, typeOther: typeOther,
         rows: COMPONENTS.map(function () { return { brand: '', serial: '' }; }),
         warranty: lastW ? F.periodText(lastW.data.months) : '', warrantyCardNo: lastW ? lastW.number : '',
         done: { fit: false, train: false, care: false, card: false }, followUp: '', specialist: S.user.role === 'org' ? '' : S.user.name
