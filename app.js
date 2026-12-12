@@ -8,7 +8,7 @@
 
   var S = { token: null, user: null, statuses: [], orgs: [], cases: null, cur: null, thumbs: {}, blobs: {}, caseCache: {} };
   var ROLE = { admin: 'أدمن', staff: 'موظف', org: 'جهة' };
-  var PROSTHESIS = ['فوق الركبة', 'تحت الركبة', 'مفصل الركبة', 'مفصل الحوض', 'فوق الكوع', 'تحت الكوع', 'أخرى'];
+  var PROSTHESIS = ['مشط القدم', 'تحت الركبة', 'مفصل الركبة', 'فوق الركبة', 'مفصل الحوض', 'تحت الكوع', 'فوق الكوع', 'مفصل الكتف', 'أخرى'];
   var METHODS = [['cash', 'كاش'], ['card', 'فيزا / كارت'], ['transfer', 'InstaPay / تحويل بنكي'], ['wallet', 'محفظة إلكترونية']];
   var COMPONENTS = ['السوكت', 'الركبة', 'القدم', 'اللاينر', 'الوصلات والمواسير', 'أخرى'];
   var DOC_ICON = { delivery: '📋', warranty: '🛡️', receipt: '🧾' };
@@ -777,9 +777,9 @@
     if (type === 'delivery') {
       // The paper form has 4 boxes: above knee, below knee, upper limb, other. Levels without their own box
       // tick the nearest one and write the exact level on the line next to it.
-      var pt = c.prosthesisType || '', upper = pt === 'طرف علوي' || pt === 'فوق الكوع' || pt === 'تحت الكوع';
-      var t = { above: pt === 'فوق الركبة', below: pt === 'تحت الركبة', upper: upper, other: pt === 'أخرى' || pt === 'مفصل الركبة' || pt === 'مفصل الحوض' };
-      var typeOther = (pt === 'فوق الكوع' || pt === 'تحت الكوع' || pt === 'مفصل الركبة' || pt === 'مفصل الحوض') ? 'بتر ' + pt : '';
+      var pt = c.prosthesisType || '', upper = pt === 'طرف علوي' || pt === 'فوق الكوع' || pt === 'تحت الكوع' || pt === 'مفصل الكتف';
+      var t = { above: pt === 'فوق الركبة', below: pt === 'تحت الركبة', upper: upper, other: pt === 'أخرى' || pt === 'مفصل الركبة' || pt === 'مفصل الحوض' || pt === 'مشط القدم' };
+      var typeOther = ['فوق الكوع', 'تحت الكوع', 'مفصل الكتف', 'مفصل الركبة', 'مفصل الحوض', 'مشط القدم'].indexOf(pt) >= 0 ? 'بتر ' + pt : '';
       return {
         date: todayISO(), name: c.name, phone: c.phone, nationalId: c.nationalId, guardian: c.guardian, type: t, typeOther: typeOther,
         rows: COMPONENTS.map(function () { return { brand: '', serial: '' }; }),

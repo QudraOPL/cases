@@ -34,7 +34,7 @@
     'اسم العميل *': 'Client name *', 'اسم العميل': 'Client name', 'رقم التليفون': 'Phone number', 'الرقم القومي': 'National ID',
     'ولي الأمر (لو موجود)': 'Guardian (if any)', 'ولي الأمر': 'Guardian', 'الجهة': 'Organization', 'نوع الطرف': 'Prosthesis type',
     'اختار الجهة': 'Choose organization', 'بدون جهة (عميل مباشر)': 'No organization (direct client)',
-    'فوق الركبة': 'Above knee', 'تحت الركبة': 'Below knee', 'طرف علوي': 'Upper limb', 'أخرى': 'Other', 'مفصل الركبة': 'Through knee', 'مفصل الحوض': 'Hip disarticulation', 'فوق الكوع': 'Above elbow', 'تحت الكوع': 'Below elbow',
+    'فوق الركبة': 'Above knee', 'تحت الركبة': 'Below knee', 'طرف علوي': 'Upper limb', 'أخرى': 'Other', 'مفصل الركبة': 'Through knee', 'مفصل الحوض': 'Hip disarticulation', 'فوق الكوع': 'Above elbow', 'تحت الكوع': 'Below elbow', 'مشط القدم': 'Partial foot', 'مفصل الكتف': 'Shoulder disarticulation', 'بتر مشط القدم': 'Partial foot amputation', 'بتر مفصل الكتف': 'Shoulder disarticulation',
     'بتر مفصل الركبة': 'Through-knee amputation', 'بتر مفصل الحوض': 'Hip disarticulation', 'بتر فوق الكوع': 'Above-elbow amputation', 'بتر تحت الكوع': 'Below-elbow amputation',
     'تعديل بيانات الحالة': 'Edit case details', 'تعديل البيانات': 'Edit details', 'مسح الحالة': 'Delete case', 'تحديث الحالة': 'Update status',
     'اتحدثت الحالة': 'Status updated', 'الحالة والبيانات': 'Case & details', 'الصور والفيديوهات': 'Photos & videos', 'النماذج': 'Documents',
