@@ -68,6 +68,21 @@
     'شرح طريقة النضافة والعناية بالطرف': 'Explaining cleaning and care of the prosthesis',
     'تسليم كارت الضمان وشرح شروطه': 'Handing over the warranty card and explaining its terms',
     'سنة': '1 year', 'سنتين': '2 years', 'شهر': '1 month', 'شهرين': '2 months',
+    'اسحب أي حالة لعمود تاني علشان تغيّر مرحلتها': 'Drag a case to another column to change its stage',
+    // ---- maintenance
+    'الصيانة': 'Maintenance', '+ استلام طرف للصيانة': '+ Receive a prosthesis for maintenance', 'استلام طرف للصيانة': 'Receive a prosthesis for maintenance',
+    'صوّر الطرف من كل الجهات وقت ما تستلمه، قبل أي شغل عليه. كل صورة بتتسجل بتاريخها ووقتها واسم اللي رفعها، فوقت التسليم يبقى واضح الطرف كان جاي إزاي.':
+      'Photograph the prosthesis from every side when you receive it, before any work on it. Each photo is saved with its date, time and uploader, so at pickup it\u2019s clear what condition it arrived in.',
+    'لسه مفيش صيانة متسجلة للحالة دي': 'No maintenance recorded for this case yet', 'مستلم للصيانة': 'Received for maintenance', 'استلام:': 'Received:', '· تسليم:': '· Returned:', 'جاهز للتسليم': 'Ready for pickup',
+    'اتسلم للعميل': 'Returned to client', '⚠️ لسه مفيش صور للطرف وقت الاستلام': '⚠️ No photos of the prosthesis at intake yet',
+    'المطلوب / شكوى العميل': 'Requested work / client complaint', 'حالة الطرف وقت الاستلام': 'Condition at intake', 'صور الطرف وقت الاستلام': 'Photos at intake',
+    'صور الطرف وقت التسليم': 'Photos at pickup', 'من كل الجهات، وأي خدش أو كسر أو جزء ناقص من قريب': 'From every side, with close-ups of any scratch, crack or missing part',
+    '📷 صوّر / ارفع': '📷 Take / upload', 'لسه مفيش صور للطرف وقت الاستلام': 'No intake photos yet', 'لسه مفيش صور وقت التسليم': 'No pickup photos yet',
+    'تاريخ الاستلام': 'Received on', 'تاريخ التسليم': 'Returned on', 'تعديل الصيانة': 'Edit maintenance', 'مسح الصيانة': 'Delete maintenance',
+    'بعد الحفظ، صوّر الطرف وارفع الصور في «صور الطرف وقت الاستلام».': 'After saving, photograph the prosthesis and upload the photos under \u201cPhotos at intake\u201d.',
+    'مثلاً: القدم بتعمل صوت، السوكت واسع': 'e.g. the foot squeaks, the socket is loose', 'اكتب أي خدش أو كسر أو جزء ناقص أو تالف': 'Note any scratch, crack, missing or damaged part',
+    'مفيش صور استلام! دوس تاني للتأكيد': 'No intake photos! Tap again to confirm', 'صيانة': 'Maintenance',
+    'الصيانة مش موجودة': 'Maintenance record not found', 'الصيانة بتاعته اتمسحت هي كمان. رجّع الصيانة الأول': 'Its maintenance record was deleted too. Restore that first',
     // ---- WhatsApp
     'ابعت على واتساب': 'Send on WhatsApp', 'واتساب': 'WhatsApp', 'ابعت لينك': 'Send link', 'ابعت الملف': 'Send file', 'رقم تاني': 'Another number',
     'لينك': 'Link', 'ملف': 'File', 'اكتب رقم واتساب صحيح': 'Enter a valid WhatsApp number', '(مفيش رقم متسجل)': '(no number saved)',
@@ -111,7 +126,7 @@
 
   // Phrases that may sit inside a longer text node (modals that mix names and sentences)
   var SUBS = {
-    'هتتمسح الحالة': 'This will delete the case', 'وكل بياناتها.': 'and all its data.',
+    'هتتمسح الحالة': 'This will delete the case', 'هتتمسح': 'This will delete', 'وكل صورها.': 'and all its photos.', 'وكل بياناتها.': 'and all its data.',
     'وهيتنقل للمحذوفات وتقدر ترجّعه من هناك.': 'It moves to Trash and you can restore it from there.',
     'وهيتنقل للمحذوفات، وصاحب الحساب بس اللي يقدر يرجّعه.': 'It moves to Trash, and only the account owner can restore it.',
     'هتتمسح جهة': 'This will delete the organization', 'يوزرز الجهة (': 'The organization’s users (',
@@ -147,6 +162,10 @@
     [/^(.+) بيظهر بعد الحفظ$/, function (m) { return t1(m[1]) + ' appears after saving'; }],
     [/^(\d+ (?:شهور|شهر|سنين))$/, function (m) { return period(m[1]); }],
     [/^· (.+)$/, function (m) { return '· ' + tr(m[1]); }],
+    [/^اتنقلت لـ (.+)$/, function (m) { return 'Moved to ' + t1(m[1]); }],
+    [/^صيانة (\d+)$/, function (m) { return 'Maintenance ' + m[1]; }],
+    [/^استلام: (.*)$/, function (m) { return 'Received: ' + m[1]; }],
+    [/^· تسليم: (.*)$/, function (m) { return '· Returned: ' + m[1]; }],
     [/^(بروفة|متابعة) (\d+)$/, function (m) { return t1(m[1]) + ' ' + m[2]; }],
     [/^(بروفة|متابعة|غياب) ×(\d+)$/, function (m) { return ({ 'بروفة': 'Fittings', 'متابعة': 'Follow-ups', 'غياب': 'Missed' })[m[1]] + ' ×' + m[2]; }],
     [/^عدد (.+)$/, function (m) { return 'Number of ' + t1(m[1]).toLowerCase(); }],

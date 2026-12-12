@@ -246,6 +246,7 @@
 
   function viewCases() {
     var main = shell('cases');
+    main.classList.add('board-wide');
     main.innerHTML =
       '<div class="row"><h1>الحالات</h1><span class="spacer"></span>' +
       (isStaff() ? '<button class="btn primary" id="newCase">+ حالة جديدة</button>' : '') + '</div>' +
@@ -278,29 +279,53 @@
       if (!q) return true;
       return [c.name, c.phone, c.fileNo, c.nationalId, c.orgName, c.guardian].join(' ').toLowerCase().indexOf(q) >= 0;
     });
-    var counts = {};
-    base.forEach(function (c) { counts[c.status] = (counts[c.status] || 0) + 1; });
-    $('#stats').innerHTML = '<button data-s="" class="' + (listState.status ? '' : 'on') + '">الكل<b>' + base.length + '</b></button>' +
-      S.statuses.map(function (s) {
-        return '<button data-s="' + esc(s) + '" class="' + (listState.status === s ? 'on' : '') + '">' + esc(s) + '<b>' + (counts[s] || 0) + '</b></button>';
-      }).join('');
-    $$('#stats button').forEach(function (b) { b.onclick = function () { listState.status = b.dataset.s; drawList(); }; });
-
-    var rows = base.filter(function (c) { return !listState.status || c.status === listState.status; });
-    if (!rows.length) {
-      $('#list').innerHTML = '<div class="empty">' + (S.cases.length ? 'مفيش حالات بالبحث ده' : 'لسه مفيش حالات متسجلة') + '</div>';
-      return;
-    }
-    $('#list').innerHTML = '<div class="cases">' + rows.map(function (c) {
-      return '<div class="case-card" data-id="' + esc(c.id) + '">' +
-        '<div class="top">' + folderSvg() + '<div style="flex:1;min-width:0"><div class="nm">' + esc(c.name) + '</div><div class="fno">' + esc(c.fileNo) + '</div></div>' + chip(c.status) + '</div>' +
-        '<div class="meta">' + (c.phone ? '<span class="ltr">' + esc(c.phone) + '</span>' : '') +
-        (c.orgName ? '<span class="chip org">' + esc(c.orgName) + '</span>' : '') +
-        (c.prosthesisType ? '<span>· ' + esc(c.prosthesisType) + '</span>' : '') + '</div>' +
-        visitsMeta(c) +
-        '<div class="meta small">آخر تحديث: ' + esc(fmtDT(c.updatedAt)) + '</div></div>';
+    // Board: one column per status. A case sits in the column of its current status, so updating
+    // the status moves it. Staff can also drag a card to another column on a computer.
+    $('#stats').innerHTML = isStaff() ? '<span class="muted small board-hint">اسحب أي حالة لعمود تاني علشان تغيّر مرحلتها</span>' : '';
+    if (!S.cases.length) { $('#list').innerHTML = '<div class="empty">لسه مفيش حالات متسجلة</div>'; return; }
+    if (!base.length) { $('#list').innerHTML = '<div class="empty">مفيش حالات بالبحث ده</div>'; return; }
+    var byS = {};
+    S.statuses.forEach(function (st) { byS[st] = []; });
+    base.forEach(function (c) { (byS[c.status] || (byS[c.status] = [])).push(c); });
+    var cols = S.statuses.concat(Object.keys(byS).filter(function (k) { return S.statuses.indexOf(k) < 0 && byS[k].length; }));
+    $('#list').innerHTML = '<div class="board">' + cols.map(function (st) {
+      var list = byS[st].slice().sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
+      return '<div class="bcol" data-s="' + esc(st) + '"><div class="bcolh">' + chip(st) + '<b>' + list.length + '</b></div><div class="bcolb">' +
+        (list.length ? list.map(function (c) {
+          return '<div class="case-card bcard" data-id="' + esc(c.id) + '"' + (isStaff() ? ' draggable="true"' : '') + '>' +
+            '<div class="top">' + folderSvg() + '<div style="flex:1;min-width:0"><div class="nm">' + esc(c.name) + '</div><div class="fno">' + esc(c.fileNo) + '</div></div></div>' +
+            '<div class="meta">' + (c.orgName ? '<span class="chip org">' + esc(c.orgName) + '</span>' : '') +
+            (c.prosthesisType ? '<span>' + esc(c.prosthesisType) + '</span>' : '') + '</div>' +
+            visitsMeta(c) +
+            '<div class="meta small">آخر تحديث: ' + esc(fmtDT(c.updatedAt)) + '</div></div>';
+        }).join('') : '<div class="bempty">—</div>') + '</div></div>';
     }).join('') + '</div>';
     $$('.case-card').forEach(function (el) { el.onclick = function () { location.hash = '#/case/' + el.dataset.id; }; });
+    if (isStaff()) bindBoardDrag();
+  }
+
+  function bindBoardDrag() {
+    var dragId = null;
+    $$('.bcard').forEach(function (el) {
+      el.addEventListener('dragstart', function (e) { dragId = el.dataset.id; el.classList.add('dragging'); try { e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'move'; } catch (x) { /* old browsers */ } });
+      el.addEventListener('dragend', function () { el.classList.remove('dragging'); $$('.bcol.over').forEach(function (c) { c.classList.remove('over'); }); });
+    });
+    $$('.bcol').forEach(function (col) {
+      col.addEventListener('dragover', function (e) { if (!dragId) return; e.preventDefault(); col.classList.add('over'); });
+      col.addEventListener('dragleave', function (e) { if (!col.contains(e.relatedTarget)) col.classList.remove('over'); });
+      col.addEventListener('drop', function (e) {
+        e.preventDefault(); col.classList.remove('over');
+        var id = dragId; dragId = null;
+        var c = (S.cases || []).filter(function (x) { return x.id === id; })[0], st = col.dataset.s;
+        if (!c || c.status === st) return;
+        var old = { status: c.status, updatedAt: c.updatedAt };
+        c.status = st; c.updatedAt = new Date().toISOString(); drawList();
+        api('setStatus', { id: id, status: st, note: '' }).then(function (nd) {
+          S.caseCache[id] = nd; Object.assign(c, { status: nd.case.status, updatedAt: nd.case.updatedAt }); setCases(S.cases); drawList();
+          toast('اتنقلت لـ ' + st);
+        }).catch(function (err) { Object.assign(c, old); drawList(); toast(err.message, true); });
+      });
+    });
   }
 
   function folderSvg() {
@@ -388,7 +413,7 @@
 
   function drawTabs(tab) {
     var d = S.cur;
-    var tabs = [['status', 'الحالة والبيانات', null], ['media', 'الصور والفيديوهات', d.media.length], ['docs', 'النماذج', d.docs.length]];
+    var tabs = [['status', 'الحالة والبيانات', null], ['media', 'الصور والفيديوهات', caseMedia().length], ['docs', 'النماذج', d.docs.length], ['maint', 'الصيانة', (d.maint || []).length]];
     $('#tabs').innerHTML = tabs.map(function (t) {
       return '<button data-t="' + t[0] + '" class="' + (t[0] === tab ? 'on' : '') + '">' + t[1] + (t[2] != null ? '<span class="n">' + t[2] + '</span>' : '') + '</button>';
     }).join('');
@@ -398,6 +423,7 @@
     var body = $('#tabBody');
     if (tab === 'media') drawMedia(body);
     else if (tab === 'docs') drawDocs(body);
+    else if (tab === 'maint') drawMaint(body);
     else drawStatus(body);
   }
 
@@ -548,28 +574,146 @@
       ['dragleave', 'drop'].forEach(function (ev) { dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.remove('over'); }); });
       dz.addEventListener('drop', function (e) { queueUploads(Array.prototype.slice.call(e.dataTransfer.files)); });
     }
-    uploading.filter(function (u) { return u.caseId === d.case.id; }).forEach(function (u) { $('#ups').appendChild(u.el); });
+    uploading.filter(function (u) { return u.caseId === d.case.id && !u.maintId; }).forEach(function (u) { $('#ups').appendChild(u.el); });
     drawMediaGrid();
   }
 
+  // Case photos/videos (maintenance photos live in their own tab)
+  function caseMedia() { return ((S.cur && S.cur.media) || []).filter(function (m) { return !m.maintId; }); }
+  function maintMedia(mid, stage) { return ((S.cur && S.cur.media) || []).filter(function (m) { return m.maintId === mid && (m.stage || 'in') === stage; }); }
+
+  function mediaTile(m, stamp) {
+    var isV = /^video\//.test(m.mime), isP = m.mime === 'application/pdf';
+    var th = S.thumbs[m.fileId];
+    return '<div class="mitem" data-id="' + esc(m.id) + '">' +
+      (th ? '<img src="' + th + '" alt="">' : '<div class="ph">' + (isV ? '🎬' : isP ? '📄' : '🖼️') + '</div>') +
+      (isV ? '<div class="play"><span>▶</span></div>' : '') +
+      '<div class="cap">' + (stamp ? esc(fmtDT(m.at)) + (m.by ? ' · ' + esc(m.by) : '') : esc(m.name)) + '</div></div>';
+  }
+
+  function bindTiles(el) {
+    $$('.mitem', el).forEach(function (t) {
+      t.onclick = function () { openViewer(S.cur.media.filter(function (m) { return m.id === t.dataset.id; })[0]); };
+    });
+  }
+
+  /* ---------- maintenance ---------- */
+  var MAINT_ST = ['مستلم للصيانة', 'جاهز للتسليم', 'اتسلم للعميل'];
+  var MAINT_CLS = { 'مستلم للصيانة': 'm-in', 'جاهز للتسليم': 'm-ready', 'اتسلم للعميل': 'm-done' };
+
+  function drawMaint(body) {
+    var d = S.cur, list = d.maint || [];
+    body.innerHTML = (isStaff() ? '<div class="maint-top"><button class="btn primary" id="newMaint">+ استلام طرف للصيانة</button>' +
+      '<p class="muted small">صوّر الطرف من كل الجهات وقت ما تستلمه، قبل أي شغل عليه. كل صورة بتتسجل بتاريخها ووقتها واسم اللي رفعها، فوقت التسليم يبقى واضح الطرف كان جاي إزاي.</p></div>' : '') +
+      (list.length ? list.map(maintCard).join('') : '<div class="empty">لسه مفيش صيانة متسجلة للحالة دي</div>');
+    if (isStaff()) $('#newMaint').onclick = function () { maintModal({}); };
+    list.forEach(function (m) {
+      var card = $('.maint[data-id="' + m.id + '"]', body);
+      if (isStaff()) {
+        $$('input[type=file]', card).forEach(function (inp) {
+          inp.onchange = function () { queueUploads(Array.prototype.slice.call(this.files), { maintId: m.id, stage: inp.dataset.stage }); this.value = ''; };
+        });
+        var ed = $('.m-edit', card); if (ed) ed.onclick = function () { maintModal(m); };
+        $$('.m-st', card).forEach(function (b) {
+          b.onclick = function () {
+            var btn = this;
+            if (b.dataset.st === MAINT_ST[2] && !maintMedia(m.id, 'in').length && !confirmInline(btn, 'مفيش صور استلام! دوس تاني للتأكيد')) return;
+            btn.disabled = true;
+            api('saveMaint', { maint: Object.assign({}, m, { caseId: d.case.id, status: b.dataset.st, deliveredAt: '' }) }).then(function (nd) {
+              S.cur = nd; S.caseCache[nd.case.id] = nd; drawTabs('maint'); toast('اتحفظ');
+            }).catch(function (e) { toast(e.message, true); btn.disabled = false; });
+          };
+        });
+      }
+      var del = $('.m-del', card);
+      if (del) del.onclick = function () {
+        openModal('مسح الصيانة', '<p>هتتمسح <b>صيانة ' + m.no + '</b> وكل صورها. ' + TRASH_NOTE() + ' متأكد؟</p>', [
+          { label: 'أيوه امسح', cls: 'primary', onClick: function () { return api('deleteMaint', { id: m.id }).then(function (nd) { S.cur = nd; S.caseCache[nd.case.id] = nd; drawTabs('maint'); toast('اتمسحت'); }); } },
+          { label: 'لأ' }
+        ]);
+      };
+      uploading.filter(function (u) { return u.maintId === m.id; }).forEach(function (u) {
+        var box = $('.mups[data-mid="' + m.id + '"][data-stage="' + u.stage + '"]', card); if (box) box.appendChild(u.el);
+      });
+    });
+    drawMediaGrid();
+  }
+
+  function maintCard(m) {
+    var inN = maintMedia(m.id, 'in').length;
+    function stage(st, title, hint) {
+      return '<div class="mstage"><div class="msh"><b>' + title + '</b><span class="n mcount" data-mid="' + esc(m.id) + '" data-stage="' + st + '">0</span>' +
+        (isStaff() ? '<label class="btn sm"><input type="file" multiple accept="image/*,video/*" data-stage="' + st + '" hidden>📷 صوّر / ارفع</label>' : '') + '</div>' +
+        (hint ? '<div class="muted small">' + hint + '</div>' : '') +
+        '<div class="uploads mups" data-mid="' + esc(m.id) + '" data-stage="' + st + '"></div><div class="mgal" data-mid="' + esc(m.id) + '" data-stage="' + st + '"></div></div>';
+    }
+    var next = m.status === MAINT_ST[0] ? MAINT_ST[1] : m.status === MAINT_ST[1] ? MAINT_ST[2] : null;
+    return '<div class="card maint" data-id="' + esc(m.id) + '">' +
+      '<div class="mhead"><span class="mic">🔧</span><div class="t"><b>صيانة ' + m.no + '</b><div class="muted small">استلام: <span class="ltr">' + esc(F.fmtDate(m.receivedAt)) + '</span>' +
+      (m.deliveredAt ? ' · تسليم: <span class="ltr">' + esc(F.fmtDate(m.deliveredAt)) + '</span>' : '') + (m.by ? ' · ' + esc(m.by) : '') + '</div></div>' +
+      '<span class="mpill ' + (MAINT_CLS[m.status] || '') + '">' + esc(m.status) + '</span></div>' +
+      (!inN ? '<div class="mwarn">⚠️ لسه مفيش صور للطرف وقت الاستلام</div>' : '') +
+      '<div class="grid2 mtext"><div><span class="lbl">المطلوب / شكوى العميل</span><p>' + (esc(m.complaint) || '<span class="muted">—</span>') + '</p></div>' +
+      '<div><span class="lbl">حالة الطرف وقت الاستلام</span><p>' + (esc(m.condition) || '<span class="muted">—</span>') + '</p></div></div>' +
+      stage('in', 'صور الطرف وقت الاستلام', 'من كل الجهات، وأي خدش أو كسر أو جزء ناقص من قريب') +
+      stage('out', 'صور الطرف وقت التسليم', '') +
+      ((isStaff() || isAdmin()) ? '<div class="row mact">' +
+        (isStaff() && next ? '<button class="btn sm primary m-st" data-st="' + next + '">' + (next === MAINT_ST[1] ? 'جاهز للتسليم' : 'اتسلم للعميل') + '</button>' : '') +
+        (isStaff() ? '<button class="btn sm m-edit">تعديل</button>' : '') +
+        (isAdmin() ? '<button class="btn sm danger m-del">مسح</button>' : '') + '</div>' : '') +
+      '</div>';
+  }
+
+  function maintModal(m) {
+    var d = S.cur, isNew = !m.id;
+    var body = h('<div style="display:grid;gap:12px">' +
+      '<div class="grid2"><label class="f"><span>تاريخ الاستلام</span><input class="i ltr" type="date" name="receivedAt"></label>' +
+      (isNew ? '' : '<label class="f"><span>الحالة</span><select class="i" name="status">' + MAINT_ST.map(function (s) { return '<option value="' + s + '">' + s + '</option>'; }).join('') + '</select></label>') + '</div>' +
+      (isNew ? '' : '<label class="f"><span>تاريخ التسليم</span><input class="i ltr" type="date" name="deliveredAt"></label>') +
+      '<label class="f"><span>المطلوب / شكوى العميل</span><textarea class="i" name="complaint" placeholder="مثلاً: القدم بتعمل صوت، السوكت واسع"></textarea></label>' +
+      '<label class="f"><span>حالة الطرف وقت الاستلام</span><textarea class="i" name="condition" placeholder="اكتب أي خدش أو كسر أو جزء ناقص أو تالف"></textarea></label>' +
+      (isNew ? '<p class="muted small">بعد الحفظ، صوّر الطرف وارفع الصور في «صور الطرف وقت الاستلام».</p>' : '') + '</div>');
+    $('[name=receivedAt]', body).value = m.receivedAt || todayISO();
+    $('[name=complaint]', body).value = m.complaint || '';
+    $('[name=condition]', body).value = m.condition || '';
+    if (!isNew) { $('[name=status]', body).value = m.status; $('[name=deliveredAt]', body).value = m.deliveredAt || ''; }
+    openModal(isNew ? 'استلام طرف للصيانة' : 'تعديل الصيانة', body, [
+      {
+        label: 'حفظ', cls: 'primary', onClick: function () {
+          var f = { id: m.id, caseId: d.case.id };
+          $$('[name]', body).forEach(function (i) { f[i.name] = i.value; });
+          if (isNew) f.status = MAINT_ST[0];
+          return api('saveMaint', { maint: f }).then(function (nd) {
+            S.cur = nd; S.caseCache[nd.case.id] = nd;
+            history.replaceState(null, '', '#/case/' + nd.case.id + '/maint'); drawTabs('maint'); toast('اتحفظ');
+          });
+        }
+      },
+      { label: 'إلغاء' }
+    ]);
+  }
+
   function drawMediaGrid() {
-    var mg = $('#mg'); if (!mg) return;
-    var media = S.cur.media;
-    if (!media.length) { mg.innerHTML = '<div class="empty">لسه مفيش صور أو فيديوهات في الفولدر ده</div>'; return; }
-    var groups = {}, order = [];
-    media.forEach(function (m) { var k = fmtDay(m.at); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(m); });
-    mg.innerHTML = order.map(function (k) {
-      return '<div class="mday">' + esc(k) + '</div><div class="media-grid">' + groups[k].map(function (m) {
-        var isV = /^video\//.test(m.mime), isP = m.mime === 'application/pdf';
-        var th = S.thumbs[m.fileId];
-        return '<div class="mitem" data-id="' + esc(m.id) + '">' +
-          (th ? '<img src="' + th + '" alt="">' : '<div class="ph">' + (isV ? '🎬' : isP ? '📄' : '🖼️') + '</div>') +
-          (isV ? '<div class="play"><span>▶</span></div>' : '') +
-          '<div class="cap">' + esc(m.name) + '</div></div>';
-      }).join('') + '</div>';
-    }).join('');
-    $$('.mitem', mg).forEach(function (el) {
-      el.onclick = function () { openViewer(S.cur.media.filter(function (m) { return m.id === el.dataset.id; })[0]); };
+    var mg = $('#mg');
+    if (mg) {
+      var media = caseMedia();
+      if (!media.length) mg.innerHTML = '<div class="empty">لسه مفيش صور أو فيديوهات في الفولدر ده</div>';
+      else {
+        var groups = {}, order = [];
+        media.forEach(function (m) { var k = fmtDay(m.at); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(m); });
+        mg.innerHTML = order.map(function (k) {
+          return '<div class="mday">' + esc(k) + '</div><div class="media-grid">' + groups[k].map(function (m) { return mediaTile(m); }).join('') + '</div>';
+        }).join('');
+        bindTiles(mg);
+      }
+    }
+    $$('.mgal').forEach(function (g) {
+      var list = maintMedia(g.dataset.mid, g.dataset.stage);
+      g.innerHTML = list.length ? '<div class="media-grid">' + list.map(function (m) { return mediaTile(m, true); }).join('') + '</div>'
+        : '<div class="muted small mnone">' + (g.dataset.stage === 'in' ? 'لسه مفيش صور للطرف وقت الاستلام' : 'لسه مفيش صور وقت التسليم') + '</div>';
+      bindTiles(g);
+      var n = $('.mcount[data-mid="' + g.dataset.mid + '"][data-stage="' + g.dataset.stage + '"]'); if (n) n.textContent = list.length;
+      if (g.dataset.stage === 'in') { var card = g.closest('.maint'), w = card && $('.mwarn', card); if (w) w.style.display = list.length ? 'none' : ''; }
     });
     loadThumbs();
   }
@@ -590,13 +734,15 @@
     }).catch(function () { thumbBusy = false; });
   }
 
-  function queueUploads(files) {
+  function queueUploads(files, extra) {
     var caseId = S.cur.case.id;
+    extra = extra || {};
     files.forEach(function (file) {
-      var u = { caseId: caseId, file: file, el: h('<div class="up"><div class="row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(file.name) +
+      var u = { caseId: caseId, maintId: extra.maintId || '', stage: extra.stage || '', file: file, el: h('<div class="up"><div class="row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(file.name) +
         '</span><span class="muted st">في الانتظار · ' + fmtSize(file.size) + '</span></div><div class="bar"><i></i></div></div>') };
       uploading.push(u);
-      var ups = $('#ups'); if (ups && S.cur && S.cur.case.id === caseId) ups.appendChild(u.el);
+      var ups = u.maintId ? $('.mups[data-mid="' + u.maintId + '"][data-stage="' + u.stage + '"]') : $('#ups');
+      if (ups && S.cur && S.cur.case.id === caseId) ups.appendChild(u.el);
     });
     pumpUploads();
   }
@@ -623,7 +769,7 @@
     var file = u.file, st = $('.st', u.el), bar = $('.bar i', u.el);
     var mime = file.type || 'application/octet-stream';
     st.textContent = 'بيترفع… 0%';
-    return api('uploadInit', { caseId: u.caseId, name: file.name, mime: mime, size: file.size }).then(function (r) {
+    return api('uploadInit', { caseId: u.caseId, maintId: u.maintId || undefined, stage: u.stage || undefined, name: file.name, mime: mime, size: file.size }).then(function (r) {
       var start = 0;
       function next() {
         var end = Math.min(file.size, start + CHUNK);
@@ -646,7 +792,7 @@
       if (S.cur && S.cur.case.id === u.caseId) {
         S.cur.media.unshift(media);
         drawMediaGrid();
-        var n = $('#tabs button[data-t=media] .n'); if (n) n.textContent = S.cur.media.length;
+        var n = $('#tabs button[data-t=media] .n'); if (n) n.textContent = caseMedia().length;
       }
       S.cases = null;
       setTimeout(function () { u.el.remove(); uploading.splice(uploading.indexOf(u), 1); }, 2500);
@@ -716,7 +862,7 @@
       api('deleteMedia', { id: m.id }).then(function () {
         S.cur.media = S.cur.media.filter(function (x) { return x.id !== m.id; });
         close(); drawMediaGrid(); toast('اتمسح');
-        var n = $('#tabs button[data-t=media] .n'); if (n) n.textContent = S.cur.media.length;
+        var n = $('#tabs button[data-t=media] .n'); if (n) n.textContent = caseMedia().length;
       }).catch(function (e) { toast(e.message, true); });
     };
     downloadDriveFile(m.fileId, function (p) { var b = $('.loading .bar i', v); if (b) b.style.width = Math.round(p * 100) + '%'; }).then(function (blob) {
@@ -1325,7 +1471,7 @@
     return S.user.isOwner ? 'وهيتنقل للمحذوفات وتقدر ترجّعه من هناك.' : 'وهيتنقل للمحذوفات، وصاحب الحساب بس اللي يقدر يرجّعه.';
   }
 
-  var TRASH_ICON = { case: '📁', media: '🖼️', doc: '📄', user: '👤', org: '🏢' };
+  var TRASH_ICON = { case: '📁', media: '🖼️', doc: '📄', user: '👤', org: '🏢', maint: '🔧' };
 
   function viewTrash() {
     var main = shell('trash');
@@ -1336,7 +1482,7 @@
       if (!items.length) { $('#tl').innerHTML = '<div class="empty">المحذوفات فاضية</div>'; return; }
       $('#tl').innerHTML = '<div class="doc-list">' + items.map(function (t) {
         var days = Math.floor((Date.now() - new Date(t.at)) / 86400000);
-        var warn = (t.kind === 'case' || t.kind === 'media' || t.kind === 'doc') && days >= 23
+        var warn = (t.kind === 'case' || t.kind === 'media' || t.kind === 'doc' || t.kind === 'maint') && days >= 23
           ? '<span class="chip vis-off">فاضل ' + Math.max(0, 30 - days) + ' يوم والملفات تتمسح من Drive</span>' : '';
         return '<div class="doc-row trash-row" data-id="' + esc(t.id) + '"><span class="ic">' + (TRASH_ICON[t.kind] || '🗑️') + '</span>' +
           '<div style="flex:1;min-width:200px"><div class="nm">' + esc(t.label) + ' <span class="chip">' + esc(t.kindName) + '</span> ' + warn + '</div>' +
