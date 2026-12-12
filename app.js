@@ -10,6 +10,8 @@
   var ROLE = { admin: 'أدمن', staff: 'موظف', org: 'جهة' };
   var PROSTHESIS = ['مشط القدم', 'تحت الركبة', 'مفصل الركبة', 'فوق الركبة', 'مفصل الحوض', 'تحت الكوع', 'فوق الكوع', 'مفصل الكتف', 'أخرى'];
   var METHODS = [['cash', 'كاش'], ['card', 'فيزا / كارت'], ['transfer', 'InstaPay / تحويل بنكي'], ['wallet', 'محفظة إلكترونية']];
+  var CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED', 'KWD', 'GBP'];
+  function blankLines() { return [0, 1, 2].map(function () { return { amount: '', currency: 'EGP', rate: '' }; }); }
   var COMPONENTS = ['السوكت', 'الركبة', 'القدم', 'اللاينر', 'الوصلات والمواسير', 'أخرى'];
   var DOC_ICON = { delivery: '📋', warranty: '🛡️', receipt: '🧾' };
 
@@ -939,7 +941,7 @@
     var rec = cd.docs.filter(function (x) { return x.type === 'receipt'; })[0];
     return {
       date: todayISO(), name: c.name, phone: c.phone, for: '', method: 'cash', total: rec ? rec.data.total : '', paid: '',
-      autoRemaining: true, remaining: '', receivedBy: S.user.name
+      lines: blankLines(), autoRemaining: true, remaining: '', receivedBy: S.user.name
     };
   }
 
@@ -977,6 +979,20 @@
       v.validUntil = F.addMonths(v.fittingDate, v.months);
     }
     if (type === 'receipt') {
+      // amounts can be in several currencies: each line = amount × rate → EGP; "paid" is their sum
+      if (v.lines) {
+        var sum = 0, any = false;
+        v.lines.forEach(function (l) {
+          var a = Number(l.amount), egp = !l.currency || l.currency === 'EGP', r = egp ? 1 : Number(l.rate);
+          l.amountText = l.amount !== '' && !isNaN(a) ? F.fmtMoney(a) : '';
+          l.rateText = !egp && l.rate !== '' && !isNaN(r) ? String(l.rate) : '';
+          l.eq = l.amount !== '' && !isNaN(a) && r > 0 ? Math.round(a * r * 100) / 100 : '';
+          l.eqText = l.eq === '' ? '' : F.fmtMoney(l.eq);
+          l.curText = l.eq !== '' ? (l.currency || 'EGP') : '';
+          if (l.eq !== '') { sum += l.eq; any = true; }
+        });
+        v.paid = any ? String(Math.round(sum * 100) / 100) : '';
+      }
       if (v.autoRemaining !== false) {
         var t = Number(v.total), p = Number(v.paid) || 0;
         v.remaining = v.total === '' || isNaN(t) ? '' : String(Math.max(0, t - previousPaid(cd, docId) - p));
@@ -996,7 +1012,9 @@
       if (newType && !isStaff()) { location.hash = '#/case/' + caseId + '/docs'; return; }
       var type = doc ? doc.type : newType;
       if (!F.FORMS[type]) { location.hash = '#/case/' + caseId + '/docs'; return; }
-      drawEditor({ caseId: caseId, type: type, id: doc ? doc.id : null, number: doc ? doc.number : '', data: doc ? doc.data : defaults(type, S.cur),
+      var data = doc ? doc.data : defaults(type, S.cur);
+      if (type === 'receipt' && !data.lines) { data.lines = blankLines(); if (data.paid !== '' && data.paid != null) data.lines[0].amount = String(data.paid); }
+      drawEditor({ caseId: caseId, type: type, id: doc ? doc.id : null, number: doc ? doc.number : '', data: data,
         orgVisible: doc ? doc.orgVisible !== false : true });
     }).catch(function (e) { main.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
@@ -1027,7 +1045,7 @@
     function refresh() {
       var v = values();
       $$('[data-out]', panel).forEach(function (o) {
-        var k = o.dataset.out, val = v[k];
+        var k = o.dataset.out, val = k.indexOf('.') >= 0 ? getPath(v, k) : v[k];
         if (o.dataset.fmt === 'date') val = F.fmtDate(val);
         if (o.dataset.fmt === 'money') val = F.fmtMoney(val);
         if (o.tagName === 'INPUT') { if (document.activeElement !== o) o.value = val == null ? '' : val; } else o.textContent = val || '—';
@@ -1254,7 +1272,16 @@
         '<fieldset><legend>طريقة الدفع</legend><div class="row">' + METHODS.map(function (m) {
           return '<label class="chk"><input type="radio" name="pm" data-k="method" value="' + m[0] + '"' + (d.method === m[0] ? ' checked' : '') + (ro ? ' disabled' : '') + '>' + m[1] + '</label>';
         }).join('') + '</div></fieldset>' +
-        '<div class="grid3">' + inp('الإجمالي', 'total', d.total, { type: 'number', mode: 'decimal', ro: ro }) + inp('المدفوع', 'paid', d.paid, { type: 'number', mode: 'decimal', ro: ro }) +
+        '<fieldset><legend>المبالغ المدفوعة</legend><div class="money-table"><span class="h">المبلغ</span><span class="h">العملة</span><span class="h">سعر الصرف</span><span class="h">بالجنيه</span>' +
+        d.lines.map(function (l, i) {
+          return '<input class="i ltr" type="number" inputmode="decimal" data-k="lines.' + i + '.amount" value="' + esc(l.amount) + '"' + (ro ? ' readonly' : '') + '>' +
+            '<select class="i ltr" data-k="lines.' + i + '.currency"' + (ro ? ' disabled' : '') + '>' + CURRENCIES.map(function (c) {
+              return '<option value="' + c + '"' + ((l.currency || 'EGP') === c ? ' selected' : '') + '>' + c + '</option>';
+            }).join('') + '</select>' +
+            '<input class="i ltr rate" type="number" inputmode="decimal" data-k="lines.' + i + '.rate" placeholder="—" value="' + esc(l.rate) + '"' + (ro ? ' readonly' : '') + '>' +
+            '<input class="i ltr" data-out="lines.' + i + '.eqText" readonly tabindex="-1">';
+        }).join('') + '</div><div class="muted small">لو الدفع بعملة غير الجنيه، اختار العملة واكتب سعر الصرف، والمعادل بالجنيه بيتحسب لوحده.</div></fieldset>' +
+        '<div class="grid3">' + inp('الإجمالي', 'total', d.total, { type: 'number', mode: 'decimal', ro: ro }) + out('المدفوع (بالجنيه)', 'paid', 'money') +
         inp('المتبقي', 'remaining', d.remaining, { type: 'number', mode: 'decimal', ro: ro }) + '</div>' +
         (ro ? '' : '<div>' + cbx('احسب المتبقي أوتوماتيك', 'autoRemaining', d.autoRemaining !== false, ro) +
           '<div class="muted small">المدفوع قبل كده للحالة دي: ' + F.fmtMoney(previousPaid(S.cur, st.id)) + ' جنيه</div></div>') +

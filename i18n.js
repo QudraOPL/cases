@@ -83,6 +83,8 @@
     'مثلاً: القدم بتعمل صوت، السوكت واسع': 'e.g. the foot squeaks, the socket is loose', 'اكتب أي خدش أو كسر أو جزء ناقص أو تالف': 'Note any scratch, crack, missing or damaged part',
     'مفيش صور استلام! دوس تاني للتأكيد': 'No intake photos! Tap again to confirm', 'صيانة': 'Maintenance',
     'الصيانة مش موجودة': 'Maintenance record not found', 'الصيانة بتاعته اتمسحت هي كمان. رجّع الصيانة الأول': 'Its maintenance record was deleted too. Restore that first',
+    'المبالغ المدفوعة': 'Amounts paid', 'المبلغ': 'Amount', 'العملة': 'Currency', 'سعر الصرف': 'Exchange rate', 'بالجنيه': 'In EGP', 'المدفوع (بالجنيه)': 'Paid (EGP)',
+    'لو الدفع بعملة غير الجنيه، اختار العملة واكتب سعر الصرف، والمعادل بالجنيه بيتحسب لوحده.': 'If paying in another currency, choose it and enter the exchange rate; the EGP equivalent is calculated automatically.',
     // ---- WhatsApp
     'ابعت على واتساب': 'Send on WhatsApp', 'واتساب': 'WhatsApp', 'ابعت لينك': 'Send link', 'ابعت الملف': 'Send file', 'رقم تاني': 'Another number',
     'لينك': 'Link', 'ملف': 'File', 'اكتب رقم واتساب صحيح': 'Enter a valid WhatsApp number', '(مفيش رقم متسجل)': '(no number saved)',

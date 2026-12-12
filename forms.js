@@ -5,22 +5,33 @@
 
   function receiptItems(dy) {
     var y = function (r) { return [r[0], r[1] + dy, r[2], r[3] + dy]; };
-    return [
-      { k: 'number', r: y([311.2, 79.8, 495.8, 98.8]), dir: 'ltr' },
-      { k: 'date', r: y([36, 79.8, 248.2, 98.8]), fmt: 'date' },
-      { k: 'name', r: y([311.2, 126.2, 492, 145.2]) },
-      { k: 'phone', r: y([36, 126.2, 221.2, 145.2]), dir: 'ltr' },
-      { k: 'for', r: y([36, 158.5, 500.2, 177.5]) },
-      { k: 'method', eq: 'cash', check: true, r: y([448.6, 194.4, 461.1, 206.9]) },
-      { k: 'method', eq: 'card', check: true, r: y([393.1, 194.4, 405.6, 206.9]) },
-      { k: 'method', eq: 'transfer', check: true, r: y([314.4, 194.4, 326.9, 206.9]) },
-      { k: 'method', eq: 'wallet', check: true, r: y([177.1, 194.4, 189.6, 206.9]) },
-      { k: 'total', r: y([426, 248, 549, 269]), fmt: 'money', align: 'center', size: 13, bold: true },
-      { k: 'paid', r: y([249, 248, 371.2, 269]), fmt: 'money', align: 'center', size: 13, bold: true },
-      { k: 'remaining', r: y([71.2, 248, 194.2, 269]), fmt: 'money', align: 'center', size: 13, bold: true },
-      { k: 'words', r: y([36, 288.2, 452.2, 307.2]), size: 9.5 },
-      { k: 'receivedBy', r: y([311.2, 360.3, 460.5, 379.3]) }
+    var items = [
+      { k: 'number', r: y([311.2, 71.5, 495.8, 90.5]), dir: 'ltr' },
+      { k: 'date', r: y([36, 71.5, 248.2, 90.5]), fmt: 'date' },
+      { k: 'name', r: y([311.2, 110.5, 492, 129.5]) },
+      { k: 'phone', r: y([36, 110.5, 221.2, 129.5]), dir: 'ltr' },
+      { k: 'for', r: y([36, 139, 500.2, 158]) },
+      { k: 'method', eq: 'cash', check: true, r: y([448.6, 171.1, 461.1, 183.6]) },
+      { k: 'method', eq: 'card', check: true, r: y([393.1, 171.1, 405.6, 183.6]) },
+      { k: 'method', eq: 'transfer', check: true, r: y([314.4, 171.1, 326.9, 183.6]) },
+      { k: 'method', eq: 'wallet', check: true, r: y([177.1, 171.1, 189.6, 183.6]) },
+      { k: 'total', r: y([423.8, 285.2, 507, 304.2]), fmt: 'money', align: 'center', size: 12, bold: true },
+      { k: 'paid', r: y([246.8, 285.2, 327, 304.2]), fmt: 'money', align: 'center', size: 12, bold: true },
+      { k: 'remaining', r: y([69.8, 285.2, 146.2, 304.2]), fmt: 'money', align: 'center', size: 12, bold: true },
+      { k: 'words', r: y([36, 318.2, 452.2, 337.2]), size: 9.5 },
+      { k: 'receivedBy', r: y([311.2, 371.5, 460.5, 390.5]) }
     ];
+    // amount / currency / rate / EGP equivalent — 3 lines
+    [[215.1, 230.4], [236.9, 252.1], [258.6, 273.9]].forEach(function (t, i) {
+      var p = 'lines.' + i + '.';
+      items.push(
+        { k: p + 'amountText', r: y([400.6, t[0], 534.6, t[1]]), align: 'center', size: 10, dir: 'ltr' },
+        { k: p + 'curText', r: y([290.9, t[0], 390.9, t[1]]), align: 'center', size: 10, dir: 'ltr' },
+        { k: p + 'rateText', r: y([183.1, t[0], 281.1, t[1]]), align: 'center', size: 10, dir: 'ltr' },
+        { k: p + 'eqText', r: y([38.4, t[0], 172.4, t[1]]), align: 'center', size: 10, dir: 'ltr', bold: true }
+      );
+    });
+    return items;
   }
 
   var deliveryRows = [];
@@ -86,7 +97,7 @@
       title: 'إيصال دفع',
       short: 'إيصال دفع',
       paper: { w: 210, h: 297 },
-      pages: [{ bg: 'assets/receipt.png', w: 595.92, h: 841.92, items: receiptItems(0).concat(receiptItems(437.2)) }]
+      pages: [{ bg: 'assets/receipt2.png', w: 595.92, h: 841.92, items: receiptItems(0).concat(receiptItems(437.2)) }]
     }
   };
 

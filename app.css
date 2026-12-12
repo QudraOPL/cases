@@ -365,3 +365,9 @@ main.board-wide { max-width: 1600px; }
   .bcol { scroll-snap-align: start; }
   .board-hint { display: none; }
 }
+
+/* ---- receipt: amounts in several currencies ---- */
+.money-table { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1.2fr; gap: 6px; align-items: center; }
+.money-table .h { font-size: 12px; color: var(--muted); }
+.money-table .i { min-width: 0; }
+.money-table [data-out] { background: #f3f6fa; font-weight: 600; }
