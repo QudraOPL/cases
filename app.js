@@ -1369,9 +1369,9 @@
   /* ======================= specifications ======================= */
 
   var SPEC_ST = { pending: 'بانتظار المراجعة', approved: 'معتمد', rejected: 'مرفوض', reconsider: 'إعادة نظر' };
-  var SPEC_COMP_NAMES = { liner: 'Liner', suspension: 'Suspension', knee: 'Knee unit', foot: 'Foot', pylon: 'Pylon / tube', adapters1: 'Adapters', adapters2: 'Adapters',
+  var SPEC_COMP_NAMES = { socket: 'Socket', liner: 'Liner', suspension: 'Suspension', knee: 'Knee unit', foot: 'Foot', pylon: 'Pylon / tube', adapters1: 'Adapters', adapters2: 'Adapters',
     rotator: 'Rotator / shock absorber', cover: 'Cosmetic cover / foam', other1: 'Other', other2: 'Other' };
-  var SPEC_COMP_AR = { liner: 'الليْنر', suspension: 'نظام التعليق', knee: 'مفصل الركبة', foot: 'القدم', pylon: 'الماسورة', adapters1: 'الوصلات / الأدابتر', adapters2: 'الوصلات / الأدابتر',
+  var SPEC_COMP_AR = { socket: 'السوكت', liner: 'الليْنر', suspension: 'نظام التعليق', knee: 'مفصل الركبة', foot: 'القدم', pylon: 'الماسورة', adapters1: 'الوصلات / الأدابتر', adapters2: 'الوصلات / الأدابتر',
     rotator: 'روتيتور / ممتص صدمات', cover: 'كسوة تجميلية / فوم', other1: 'أخرى', other2: 'أخرى' };
   var SPEC_OPT_AR = { 'TSB': 'تحميل كلي', 'PTB': 'وتر الرضفة', 'Ischial containment': 'احتواء عظمة الجلوس', 'Quadrilateral': 'رباعي الأضلاع', 'Sub-ischial': 'تحت عظمة الجلوس',
     'Carbon lamination': 'لامينيشن كربون', 'Acrylic lamination': 'لامينيشن أكريليك', 'Polypropylene': 'بولي بروبلين', 'Flexible inner + frame': 'داخلي مرن + فريم' };
@@ -1488,7 +1488,7 @@
       d.comp = d.comp || {};
       F.SPEC_COMPONENTS.forEach(function (k) { d.comp[k] = d.comp[k] || { brand: '', code: '', size: '', qty: '', notes: '' }; });
       var st = { caseId: sp ? sp.caseId : '', clientName: sp ? sp.clientName : '', fileNo: sp ? sp.fileNo : '', date: sp ? sp.date : todayISO() };
-      if (!sp) { d.signName = S.user.name; d.signDate = todayISO(); d.testSocket = ''; }
+      if (!sp) { d.signName = S.user.name; d.signDate = todayISO(); }
       function radios(k, opts, other) {
         return '<div class="row wrap">' + opts.map(function (o) {
           return '<label class="chk"><input type="radio" name="r_' + k + '" data-k="' + k + '" value="' + esc(o) + '"' + (d[k] === o ? ' checked' : '') + '>' + esc(o) + (SPEC_OPT_AR[o] ? ' · ' + SPEC_OPT_AR[o] : '') + '</label>';
@@ -1502,12 +1502,7 @@
         '<div class="editor"><div class="card panel" id="sfp">' +
         '<fieldset><legend>Client · العميل</legend>' +
         '<div class="grid2">' + sinp('Client name · اسم العميل', 'clientName', st.clientName) + sinp('File no. · رقم الملف', 'fileNo', st.fileNo, { ltr: 1 }) + '</div>' + sinp('Date · التاريخ', 'date', st.date, { type: 'date' }) + '</fieldset>' +
-        '<fieldset><legend>1 · Socket · السوكت</legend><span class="muted small">Design · التصميم</span>' + radios('design', SPEC_DESIGNS, 'designOther') +
-        '<span class="muted small">Test socket · السوكت التجريبي</span><div class="row wrap"><label class="chk"><input type="radio" name="r_test" data-k="testSocket" value="yes"' + (d.testSocket === 'yes' ? ' checked' : '') + '>Yes · نعم</label>' +
-        '<label class="chk"><input type="radio" name="r_test" data-k="testSocket" value="no"' + (d.testSocket === 'no' ? ' checked' : '') + '>No · لا</label></div>' + sinp('Number of test sockets · عدد السوكتات التجريبية', 'testCount', d.testCount, { ltr: 1 }) +
-        '<span class="muted small">Definitive socket · السوكت النهائي</span>' + radios('definitive', SPEC_DEFS, 'definitiveOther') +
-        '<div class="grid2">' + sinp('Lamination colour / finish · لون / تشطيب اللامينيشن', 'colour', d.colour, { ltr: 1 }) + sinp('Measurement method / scan ID · طريقة القياس / رقم السكان', 'scan', d.scan, { ltr: 1 }) + '</div></fieldset>' +
-        '<fieldset><legend>2 · Components · المكونات</legend>' + F.SPEC_COMPONENTS.map(function (k) {
+        '<fieldset><legend>Components · المكونات</legend>' + F.SPEC_COMPONENTS.map(function (k) {
           var c = d.comp[k];
           return '<div class="scomp"><b>' + SPEC_COMP_NAMES[k] + ' · ' + SPEC_COMP_AR[k] + '</b><div class="scgrid">' +
             ['brand', 'code', 'size', 'qty', 'notes'].map(function (f) {

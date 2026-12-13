@@ -42,25 +42,16 @@
   }
 
   // Prosthesis specification (English form, filled by the specification role)
-  var SPEC_COMPONENTS = ['liner', 'suspension', 'knee', 'foot', 'pylon', 'adapters1', 'adapters2', 'rotator', 'cover', 'other1', 'other2'];
+  var SPEC_COMPONENTS = ['socket', 'liner', 'suspension', 'knee', 'foot', 'pylon', 'adapters1', 'adapters2', 'rotator', 'cover', 'other1', 'other2'];
   var specItems = (function () {
     var L = function (k, r, o) { return Object.assign({ k: k, r: r, align: 'left', dir: 'auto', size: 9.5 }, o || {}); };
     var C = function (k, eq, r) { return { k: k, eq: eq, check: true, r: r }; };
     var it = [
       L('clientName', [111, 61, 295.5, 74.5], { size: 10.5 }), L('fileNo', [372, 61, 431.7, 74.5], { size: 10.5, dir: 'ltr' }),
       L('date', [492, 61, 567.5, 74.5], { size: 10.5, fmt: 'date' }),
-      C('design', 'TSB', [139.5, 115.6, 146.8, 123]), C('design', 'PTB', [174.7, 115.6, 182.1, 123]), C('design', 'Ischial containment', [210.7, 115.6, 218, 123]),
-      C('design', 'Quadrilateral', [300.2, 115.6, 307.6, 123]), C('design', 'Sub-ischial', [367.1, 115.6, 374.4, 123]),
-      L('designOther', [451.5, 111.5, 488.2, 122.6], { size: 8.5 }),
-      C('testSocket', 'yes', [139.5, 143.8, 146.8, 151.2]), C('testSocket', 'no', [173.2, 143.8, 180.6, 151.2]),
-      L('testCount', [291.8, 139.5, 320.8, 150.8], { align: 'center' }),
-      C('definitive', 'Carbon lamination', [139.5, 172.4, 146.8, 179.7]), C('definitive', 'Acrylic lamination', [225, 172.4, 232.3, 179.7]),
-      C('definitive', 'Polypropylene', [309.1, 172.4, 316.4, 179.7]), C('definitive', 'Flexible inner + frame', [381, 172.4, 388.3, 179.7]),
-      L('definitiveOther', [503.2, 168.0, 539.6, 179.3], { size: 8.5 }),
-      L('colour', [124.1, 195.0, 310.5, 206.1]), L('scan', [443.4, 195.0, 567.5, 206.1]),
       L('signName', [27.5, 785.5, 367.1, 798.3], { size: 10.5 }), L('signDate', [399, 785.5, 567.5, 798.3], { size: 10.5, fmt: 'date' })
     ];
-    var ys = [622, 733, 843, 953, 1063, 1174, 1284, 1394, 1505, 1615, 1725, 1836].map(function (y) { return y * 0.367052 + 24; });
+    var ys = [118.0, 170.5, 223.0, 275.5, 328.0, 380.5, 433.0, 485.5, 538.0, 590.5, 643.0, 695.5, 748.0];
     var cols = { brand: [143.2, 339.5], code: [343.6, 399.7], size: [403.4, 444.9], qty: [448.2, 476.1], notes: [479.7, 566.4] };
     SPEC_COMPONENTS.forEach(function (c, i) {
       Object.keys(cols).forEach(function (k) {
@@ -75,7 +66,7 @@
       title: 'توصيف الطرف',
       short: 'توصيف',
       paper: { w: 210, h: 297 },
-      pages: [{ bg: 'assets/spec-bi2.png', w: 595.92, h: 841.92, items: specItems }]
+      pages: [{ bg: 'assets/spec-table.png', w: 595.92, h: 841.92, items: specItems }]
     },
     delivery: {
       title: 'نموذج استلام نهائي',
