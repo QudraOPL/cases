@@ -1477,8 +1477,8 @@
   function viewSpecEditor(id) {
     var main = shell('specs');
     main.innerHTML = '<div class="spinner"></div>';
-    Promise.all([id ? api('getSpec', { id: id }) : Promise.resolve(null), api('specCases')]).then(function (r) {
-      var sp = r[0], cases = r[1];
+    Promise.all([id ? api('getSpec', { id: id }) : Promise.resolve(null)]).then(function (r) {
+      var sp = r[0];
       if (sp && sp.status === 'approved') { location.hash = '#/spec/' + sp.id; return; }
       var d = sp ? clone(sp.data || {}) : {};
       d.comp = d.comp || {};
@@ -1496,8 +1496,7 @@
         '<div class="actions-bar"><button class="btn primary" id="ssv">' + (sp ? 'حفظ وإرسال للمراجعة' : 'حفظ وإرسال للمراجعة') + '</button></div></div>' +
         (sp && sp.reason ? '<div class="sbanner"><b>' + (sp.status === 'reconsider' ? 'سبب إعادة النظر' : 'سبب الرفض') + ':</b> ' + esc(sp.reason) + '</div>' : '') +
         '<div class="editor"><div class="card panel" id="sfp">' +
-        '<fieldset><legend>العميل</legend><label class="f"><span>اختار الحالة</span><select class="i" id="scase"><option value="">— من غير حالة / اكتب الاسم بإيدك —</option>' +
-        cases.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === st.caseId ? ' selected' : '') + '>' + esc(c.name) + ' · ' + esc(c.fileNo) + '</option>'; }).join('') + '</select></label>' +
+        '<fieldset><legend>العميل</legend>' +
         '<div class="grid2">' + sinp('اسم العميل', 'clientName', st.clientName) + sinp('رقم الملف', 'fileNo', st.fileNo, { ltr: 1 }) + '</div>' + sinp('التاريخ', 'date', st.date, { type: 'date' }) + '</fieldset>' +
         '<fieldset><legend>1 · Socket</legend><span class="muted small">Design</span>' + radios('design', SPEC_DESIGNS, 'designOther') +
         '<span class="muted small">Test socket</span><div class="row wrap"><label class="chk"><input type="radio" name="r_test" data-k="testSocket" value="yes"' + (d.testSocket === 'yes' ? ' checked' : '') + '>Yes</label>' +
@@ -1524,12 +1523,6 @@
         clearTimeout(t); t = setTimeout(drawPv, 60);
       });
       panel.addEventListener('change', function (e) { if (e.target.type === 'radio') drawPv(); });
-      $('#scase').onchange = function () {
-        var c = cases.filter(function (x) { return x.id === this.value; }, this)[0];
-        st.caseId = this.value;
-        if (c) { st.clientName = c.name; st.fileNo = c.fileNo; $('[data-k=clientName]', panel).value = c.name; $('[data-k=fileNo]', panel).value = c.fileNo; }
-        drawPv();
-      };
       $('#bk').onclick = function () { location.hash = sp ? '#/spec/' + sp.id : '#/specs'; };
       $('#ssv').onclick = function () {
         var b = this;
