@@ -41,7 +41,42 @@
     deliveryRows.push({ k: 'rows.' + i + '.serial', r: [30.4, t, 226.4, t + 16], size: 9.5, dir: 'ltr', align: 'right' });
   }
 
+  // Prosthesis specification (English form, filled by the specification role)
+  var SPEC_COMPONENTS = ['liner', 'suspension', 'knee', 'foot', 'pylon', 'adapters1', 'adapters2', 'rotator', 'cover', 'other1', 'other2'];
+  var specItems = (function () {
+    var L = function (k, r, o) { return Object.assign({ k: k, r: r, align: 'left', dir: 'auto', size: 9.5 }, o || {}); };
+    var C = function (k, eq, r) { return { k: k, eq: eq, check: true, r: r }; };
+    var it = [
+      L('clientName', [75.2, 61, 295.5, 74.5], { size: 10.5 }), L('fileNo', [341.4, 61, 431.7, 74.5], { size: 10.5, dir: 'ltr' }),
+      L('date', [468, 61, 567.5, 74.5], { size: 10.5, fmt: 'date' }),
+      C('design', 'TSB', [139.5, 115.6, 146.8, 123]), C('design', 'PTB', [174.7, 115.6, 182.1, 123]), C('design', 'Ischial containment', [210.7, 115.6, 218, 123]),
+      C('design', 'Quadrilateral', [300.2, 115.6, 307.6, 123]), C('design', 'Sub-ischial', [367.1, 115.6, 374.4, 123]),
+      L('designOther', [451.5, 111.5, 488.2, 122.6], { size: 8.5 }),
+      C('testSocket', 'yes', [139.5, 135.8, 146.8, 143.2]), C('testSocket', 'no', [173.2, 135.8, 180.6, 143.2]),
+      L('testCount', [291.8, 131.5, 320.8, 142.8], { align: 'center' }),
+      C('definitive', 'Carbon lamination', [139.5, 156.4, 146.8, 163.7]), C('definitive', 'Acrylic lamination', [225, 156.4, 232.3, 163.7]),
+      C('definitive', 'Polypropylene', [309.1, 156.4, 316.4, 163.7]), C('definitive', 'Flexible inner + frame', [381, 156.4, 388.3, 163.7]),
+      L('definitiveOther', [503.2, 152, 539.6, 163.3], { size: 8.5 }),
+      L('colour', [124.1, 171, 310.5, 182.1]), L('scan', [443.4, 171, 567.5, 182.1]),
+      L('signName', [27.5, 785.5, 367.1, 798.3], { size: 10.5 }), L('signDate', [399, 785.5, 567.5, 798.3], { size: 10.5, fmt: 'date' })
+    ];
+    var ys = [622, 733, 843, 953, 1063, 1174, 1284, 1394, 1505, 1615, 1725, 1836].map(function (y) { return y * 0.367052; });
+    var cols = { brand: [143.2, 339.5], code: [343.6, 399.7], size: [403.4, 444.9], qty: [448.2, 476.1], notes: [479.7, 566.4] };
+    SPEC_COMPONENTS.forEach(function (c, i) {
+      Object.keys(cols).forEach(function (k) {
+        it.push(L('comp.' + c + '.' + k, [cols[k][0], ys[i] + 1.5, cols[k][1], ys[i + 1] - 1.5], { wrap: true, size: k === 'brand' || k === 'notes' ? 9 : 9.5, align: k === 'qty' || k === 'size' ? 'center' : 'left' }));
+      });
+    });
+    return it;
+  })();
+
   var FORMS = {
+    spec: {
+      title: 'توصيف الطرف',
+      short: 'توصيف',
+      paper: { w: 210, h: 297 },
+      pages: [{ bg: 'assets/spec.png', w: 595.92, h: 841.92, items: specItems }]
+    },
     delivery: {
       title: 'نموذج استلام نهائي',
       short: 'استلام نهائي',
@@ -225,6 +260,7 @@
         if (v == null || v === '') return;
         box.style.fontSize = ((it.size || 10.5) * s) + 'px';
         if (it.bold) box.style.fontWeight = '600';
+        if (it.wrap) { box.style.whiteSpace = 'normal'; box.style.alignItems = 'center'; box.style.lineHeight = '1.25'; }
         box.style.justifyContent = it.align === 'center' ? 'center' : it.align === 'left' ? 'flex-end' : 'flex-start';
         var span = el('span', null, String(v));
         if (it.dir) span.dir = it.dir;
@@ -240,6 +276,7 @@
     renderPage: renderPage,
     fmtDate: fmtDate,
     fmtMoney: fmtMoney,
+    SPEC_COMPONENTS: SPEC_COMPONENTS,
     addMonths: addMonths,
     periodText: periodText,
     amountInWords: amountInWords,

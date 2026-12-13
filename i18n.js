@@ -69,6 +69,20 @@
     'تسليم كارت الضمان وشرح شروطه': 'Handing over the warranty card and explaining its terms',
     'سنة': '1 year', 'سنتين': '2 years', 'شهر': '1 month', 'شهرين': '2 months',
     'اسحب أي حالة لعمود تاني علشان تغيّر مرحلتها': 'Drag a case to another column to change its stage',
+    // ---- specifications
+    'التوصيف': 'Specifications', '+ توصيف جديد': '+ New specification', 'توصيف': 'Specification', 'توصيف الطرف': 'Prosthesis specification',
+    'بحث باسم العميل أو رقم الملف': 'Search by client name or file number', 'لسه مفيش توصيفات': 'No specifications yet', 'مفيش توصيفات هنا': 'No specifications here',
+    'بانتظار المراجعة': 'Pending review', 'معتمد': 'Approved', 'مرفوض': 'Rejected', 'إعادة نظر': 'Reconsider',
+    'سبب الرفض:': 'Rejection reason:', 'سبب إعادة النظر:': 'Reconsider reason:', '✓ اعتماد': '✓ Approve', '✗ رفض': '✗ Reject', '↺ إعادة نظر': '↺ Reconsider',
+    '✎ تعديل الفورم': '✎ Edit form', 'السجل': 'History', 'اتعمل': 'Created', 'اتعدل واتبعت للمراجعة': 'Edited & resubmitted', 'اتعتمد': 'Approved', 'اترفض': 'Rejected',
+    'تعديل التوصيف': 'Edit specification', 'توصيف جديد': 'New specification', 'حفظ وإرسال للمراجعة': 'Save & submit for review', 'العميل': 'Client',
+    'اختار الحالة': 'Choose the case', '— من غير حالة / اكتب الاسم بإيدك —': '— No case / type the name —', 'التوقيع': 'Signature', 'Signature (الاسم)': 'Signature (name)',
+    'رفض التوصيف': 'Reject specification', 'إعادة نظر في التوصيف': 'Reconsider specification', 'السبب (لازم)': 'Reason (required)',
+    'اكتب إيه اللي محتاج يتعدل': 'Write what needs to change', 'رفض': 'Reject', 'اكتب السبب': 'Enter the reason', 'اتبعت للمراجعة ✓': 'Submitted for review ✓',
+    'مسح التوصيف': 'Delete specification', '✓ معتمد': '✓ Approved', '— ظاهر للأدمن بس': '— visible to admins only',
+    ': يشوف صفحة التوصيف بس ويملا فورم توصيف الطرف': ': sees only the Specifications page and fills prosthesis specification forms',
+    'التوصيف مش موجود': 'Specification not found', 'التوصيف ده معتمد. اعمل «إعادة نظر» الأول علشان يتعدل': 'This specification is approved. Use “Reconsider” first to edit it.',
+    'إعادة النظر بتبقى بعد الاعتماد بس': 'Reconsider is only possible after approval', 'التوصيف ده مش مستني مراجعة': 'This specification is not pending review', 'إجراء غير معروف': 'Unknown action',
     // ---- maintenance
     'الصيانة': 'Maintenance', '+ استلام طرف للصيانة': '+ Receive a prosthesis for maintenance', 'استلام طرف للصيانة': 'Receive a prosthesis for maintenance',
     'صوّر الطرف من كل الجهات وقت ما تستلمه، قبل أي شغل عليه. كل صورة بتتسجل بتاريخها ووقتها واسم اللي رفعها، فوقت التسليم يبقى واضح الطرف كان جاي إزاي.':
@@ -102,6 +116,7 @@
     '— ابعت اليوزر والباسورد للشخص بنفسك': '— send the username and password to the person yourself',
     ': كل حاجة ·': ': everything ·', ': يسجل حالات ويرفع ملفات ويعمل نماذج ·': ': registers cases, uploads files and makes documents ·',
     ': يشوف حالات جهته بس من غير تعديل': ': sees only their organization’s cases, read-only',
+    ': يشوف حالات جهته بس من غير تعديل ·': ': sees only their organization’s cases, read-only ·',
     // ---- account / settings
     'تغيير الباسورد': 'Change password', 'الباسورد الحالي': 'Current password', 'الباسورد الجديد': 'New password', 'اتغير الباسورد': 'Password changed',
     'الترقيم الأوتوماتيك': 'Automatic numbering', 'اكتب': 'Enter the', 'آخر رقم ملف': 'last file number',
@@ -128,7 +143,7 @@
 
   // Phrases that may sit inside a longer text node (modals that mix names and sentences)
   var SUBS = {
-    'هتتمسح الحالة': 'This will delete the case', 'هتتمسح': 'This will delete', 'وكل صورها.': 'and all its photos.', 'وكل بياناتها.': 'and all its data.',
+    'هتتمسح الحالة': 'This will delete the case', 'هيتمسح توصيف': 'This will delete the specification of', 'هتتمسح': 'This will delete', 'وكل صورها.': 'and all its photos.', 'وكل بياناتها.': 'and all its data.',
     'وهيتنقل للمحذوفات وتقدر ترجّعه من هناك.': 'It moves to Trash and you can restore it from there.',
     'وهيتنقل للمحذوفات، وصاحب الحساب بس اللي يقدر يرجّعه.': 'It moves to Trash, and only the account owner can restore it.',
     'هتتمسح جهة': 'This will delete the organization', 'يوزرز الجهة (': 'The organization’s users (',
@@ -165,6 +180,8 @@
     [/^(\d+ (?:شهور|شهر|سنين))$/, function (m) { return period(m[1]); }],
     [/^· (.+)$/, function (m) { return '· ' + tr(m[1]); }],
     [/^اتنقلت لـ (.+)$/, function (m) { return 'Moved to ' + t1(m[1]); }],
+    [/^السبب: (.*)$/, function (m) { return 'Reason: ' + m[1]; }],
+    [/^توصيف الطرف · (.*)$/, function (m) { return 'Prosthesis specification · ' + m[1]; }],
     [/^صيانة (\d+)$/, function (m) { return 'Maintenance ' + m[1]; }],
     [/^استلام: (.*)$/, function (m) { return 'Received: ' + m[1]; }],
     [/^· تسليم: (.*)$/, function (m) { return '· Returned: ' + m[1]; }],

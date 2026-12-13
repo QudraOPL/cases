@@ -7,7 +7,7 @@
   var CHUNK = 4 * 1024 * 1024; // 4 MB (multiple of 256 KB, required by Drive resumable uploads)
 
   var S = { token: null, user: null, statuses: [], orgs: [], cases: null, cur: null, thumbs: {}, blobs: {}, caseCache: {} };
-  var ROLE = { admin: 'أدمن', staff: 'موظف', org: 'جهة' };
+  var ROLE = { admin: 'أدمن', staff: 'موظف', org: 'جهة', spec: 'توصيف' };
   var PROSTHESIS = ['مشط القدم', 'تحت الركبة', 'مفصل الركبة', 'فوق الركبة', 'مفصل الحوض', 'تحت الكوع', 'فوق الكوع', 'مفصل الكتف', 'أخرى'];
   var METHODS = [['cash', 'كاش'], ['card', 'فيزا / كارت'], ['transfer', 'InstaPay / تحويل بنكي'], ['wallet', 'محفظة إلكترونية']];
   var CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED', 'KWD', 'GBP'];
@@ -187,13 +187,14 @@
   /* ======================= shell / router ======================= */
 
   function shell(active) {
-    var nav = [['cases', '#/cases', 'الحالات']];
+    var nav = S.user.role === 'spec' ? [] : [['cases', '#/cases', 'الحالات']];
+    if (isAdmin() || S.user.role === 'spec') nav.push(['specs', '#/specs', 'التوصيف']);
     if (isAdmin()) nav.push(['orgs', '#/orgs', 'الجهات'], ['users', '#/users', 'المستخدمين'], ['settings', '#/settings', 'الإعدادات']);
     if (S.user.isOwner) nav.push(['trash', '#/trash', 'المحذوفات']);
     nav.push(['account', '#/account', 'حسابي']);
     var who = esc(S.user.name) + (S.user.role === 'org' ? ' · <span class="org">' + esc(orgName(S.user.orgId)) + '</span>' : ' · ' + ROLE[S.user.role]);
     $('#app').innerHTML =
-      '<header class="topbar"><a href="#/cases"><img class="logo" src="assets/logo-white.png" alt="qudra"></a>' +
+      '<header class="topbar"><a href="' + (S.user.role === 'spec' ? '#/specs' : '#/cases') + '"><img class="logo" src="assets/logo-white.png" alt="qudra"></a>' +
       '<nav>' + nav.map(function (n) { return '<a href="' + n[1] + '"' + (n[0] === active ? ' class="on"' : '') + '>' + n[2] + '</a>'; }).join('') + '</nav>' +
       '<div class="who"><span>' + who + '</span>' + I18N.button() + '<button id="lo">خروج</button></div></header><main id="main"></main>';
     $('#lo').onclick = logout;
@@ -205,6 +206,13 @@
     closeModal();
     var parts = (location.hash || '#/cases').replace(/^#\/?/, '').split('/');
     var p0 = parts[0];
+    if (S.user.role === 'spec' && ['specs', 'spec', 'account'].indexOf(p0) < 0) { location.replace('#/specs'); return; }
+    if ((p0 === 'specs' || p0 === 'spec') && (isAdmin() || S.user.role === 'spec')) {
+      if (p0 === 'spec' && parts[1] === 'new') return viewSpecEditor(null);
+      if (p0 === 'spec' && parts[1] && parts[2] === 'edit') return viewSpecEditor(parts[1]);
+      if (p0 === 'spec' && parts[1]) return viewSpec(parts[1]);
+      return viewSpecs();
+    }
     if (p0 === 'case' && parts[1]) {
       if (parts[2] === 'new' && parts[3]) return viewDoc(parts[1], parts[3], null);
       if (parts[2] === 'doc' && parts[3]) return viewDoc(parts[1], null, parts[3]);
@@ -1358,6 +1366,183 @@
     }).then(function () { holder.remove(); return pdf.output('blob'); }, function (e) { holder.remove(); throw e; });
   }
 
+  /* ======================= specifications ======================= */
+
+  var SPEC_ST = { pending: 'بانتظار المراجعة', approved: 'معتمد', rejected: 'مرفوض', reconsider: 'إعادة نظر' };
+  var SPEC_COMP_NAMES = { liner: 'Liner', suspension: 'Suspension', knee: 'Knee unit', foot: 'Foot', pylon: 'Pylon / tube', adapters1: 'Adapters', adapters2: 'Adapters',
+    rotator: 'Rotator / shock absorber', cover: 'Cosmetic cover / foam', other1: 'Other', other2: 'Other' };
+  var SPEC_DESIGNS = ['TSB', 'PTB', 'Ischial containment', 'Quadrilateral', 'Sub-ischial'];
+  var SPEC_DEFS = ['Carbon lamination', 'Acrylic lamination', 'Polypropylene', 'Flexible inner + frame'];
+  function specPill(st) { return '<span class="spill sp-' + esc(st) + '">' + esc(SPEC_ST[st] || st) + '</span>'; }
+  function specValues(sp) {
+    var d = clone(sp.data || {});
+    d.clientName = sp.clientName; d.fileNo = sp.fileNo; d.date = sp.date;
+    return d;
+  }
+
+  function viewSpecs() {
+    var main = shell('specs');
+    main.innerHTML = '<div class="row"><h1>التوصيف</h1><span class="spacer"></span><button class="btn primary" id="nsp">+ توصيف جديد</button></div>' +
+      '<div class="row" style="margin:12px 0"><input class="i" id="sq" placeholder="بحث باسم العميل أو رقم الملف" style="flex:1;min-width:200px"></div>' +
+      '<div class="chips" id="sst"></div><div id="sl"><div class="spinner"></div></div>';
+    $('#nsp').onclick = function () { location.hash = '#/spec/new'; };
+    var filter = S.specFilter || '';
+    api('listSpecs').then(function (list) {
+      function draw() {
+        var q = ($('#sq').value || '').trim().toLowerCase();
+        var base = list.filter(function (x) { return !q || (x.clientName + ' ' + x.fileNo).toLowerCase().indexOf(q) >= 0; });
+        var counts = {}; base.forEach(function (x) { counts[x.status] = (counts[x.status] || 0) + 1; });
+        var keys = ['pending', 'rejected', 'reconsider'].concat(isAdmin() ? ['approved'] : []);
+        $('#sst').innerHTML = '<button class="chip' + (!filter ? ' on' : '') + '" data-f="">الكل <b>' + base.length + '</b></button>' +
+          keys.map(function (k) { return '<button class="chip' + (filter === k ? ' on' : '') + '" data-f="' + k + '">' + SPEC_ST[k] + ' <b>' + (counts[k] || 0) + '</b></button>'; }).join('');
+        $$('#sst .chip').forEach(function (b) { b.onclick = function () { filter = S.specFilter = b.dataset.f; draw(); }; });
+        var rows = base.filter(function (x) { return !filter || x.status === filter; });
+        $('#sl').innerHTML = !list.length ? '<div class="empty">لسه مفيش توصيفات</div>' : !rows.length ? '<div class="empty">مفيش توصيفات هنا</div>' :
+          '<div class="spec-list">' + rows.map(function (x) {
+            return '<div class="card spec-row" data-id="' + esc(x.id) + '"><span class="sic">📐</span><div class="t"><b>' + esc(x.clientName) + '</b>' +
+              '<div class="muted small">' + (x.fileNo ? '<span class="ltr">' + esc(x.fileNo) + '</span> · ' : '') + '<span class="ltr">' + esc(F.fmtDate(x.date)) + '</span>' + (x.by ? ' · ' + esc(x.by) : '') + '</div>' +
+              ((x.status === 'rejected' || x.status === 'reconsider') && x.reason ? '<div class="sreason small">السبب: ' + esc(x.reason) + '</div>' : '') + '</div>' +
+              specPill(x.status) + '</div>';
+          }).join('') + '</div>';
+        $$('.spec-row').forEach(function (el) { el.onclick = function () { location.hash = '#/spec/' + el.dataset.id; }; });
+      }
+      $('#sq').oninput = draw; draw();
+    }).catch(function (e) { $('#sl').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  function viewSpec(id) {
+    var main = shell('specs');
+    main.innerHTML = '<div class="spinner"></div>';
+    api('getSpec', { id: id }).then(function (sp) {
+      var editable = sp.status !== 'approved';
+      var A = isAdmin();
+      var LOG = { create: 'اتعمل', edit: 'اتعدل واتبعت للمراجعة', approve: 'اتعتمد', reject: 'اترفض', reconsider: 'إعادة نظر' };
+      main.innerHTML =
+        '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button><div class="t"><h1>توصيف الطرف · ' + esc(sp.clientName) + '</h1>' +
+        '<div class="fno">' + (sp.fileNo ? '<span class="ltr">' + esc(sp.fileNo) + '</span> · ' : '') + '<span class="ltr">' + esc(F.fmtDate(sp.date)) + '</span> · ' + esc(sp.by) + '</div></div>' + specPill(sp.status) + '</div>' +
+        ((sp.status === 'rejected' || sp.status === 'reconsider') && sp.reason ? '<div class="sbanner"><b>' + (sp.status === 'rejected' ? 'سبب الرفض' : 'سبب إعادة النظر') + ':</b> ' + esc(sp.reason) + '</div>' : '') +
+        (sp.status === 'approved' ? '<div class="sbanner ok">✓ معتمد' + (sp.reviewedBy ? ' · ' + esc(sp.reviewedBy) : '') + ' · <span class="ltr">' + esc(fmtDT(sp.reviewedAt)) + '</span> — ظاهر للأدمن بس</div>' : '') +
+        '<div class="actions-bar spec-actions">' +
+        (A ? '<button class="btn ok" id="sap"' + (sp.status === 'pending' ? '' : ' disabled') + '>✓ اعتماد</button>' +
+          '<button class="btn danger" id="srj"' + (sp.status === 'pending' ? '' : ' disabled') + '>✗ رفض</button>' +
+          '<button class="btn" id="src"' + (sp.status === 'approved' ? '' : ' disabled') + '>↺ إعادة نظر</button><span class="sep"></span>' : '') +
+        (editable ? '<button class="btn primary" id="sed">✎ تعديل الفورم</button>' : '') +
+        '<button class="btn" id="spr">طباعة</button><button class="btn" id="spdf">تحميل PDF</button>' +
+        (A ? '<button class="btn danger" id="sdel">مسح</button>' : '') + '</div>' +
+        '<div class="spec-view"><div class="preview-box" id="spv"></div><div class="card slog"><h4>السجل</h4>' + sp.log.slice().reverse().map(function (l) {
+          return '<div class="lr"><span class="pill2">' + esc(LOG[l.a] || l.a) + '</span><div><div>' + esc(l.by) + (l.reason ? ' — ' + esc(l.reason) : '') + '</div><div class="muted small ltr">' + esc(fmtDT(l.at)) + '</div></div></div>';
+        }).join('') + '</div></div>';
+      var vals = specValues(sp);
+      function drawPv() { var pv = $('#spv'); if (!pv) return; pv.innerHTML = ''; var w = Math.min(pv.clientWidth - 28, 760); F.FORMS.spec.pages.forEach(function (p) { pv.appendChild(F.renderPage(p, vals, w / p.w)); }); }
+      drawPv(); window.onresize = drawPv;
+      $('#bk').onclick = function () { location.hash = '#/specs'; };
+      if ($('#sed')) $('#sed').onclick = function () { location.hash = '#/spec/' + sp.id + '/edit'; };
+      $('#spr').onclick = function () { printForm('spec', vals); };
+      $('#spdf').onclick = function () {
+        var b = this; b.disabled = true; toast('بيتجهز…');
+        makePdf('spec', vals).then(function (blob) {
+          var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'توصيف الطرف - ' + sp.clientName + (sp.fileNo ? ' ' + sp.fileNo : '') + '.pdf';
+          document.body.appendChild(a); a.click(); a.remove(); b.disabled = false;
+        }).catch(function (e) { toast(e.message, true); b.disabled = false; });
+      };
+      function review(decision, reason) {
+        return api('reviewSpec', { id: sp.id, decision: decision, reason: reason || '' }).then(function () { toast('اتحفظ'); viewSpec(sp.id); });
+      }
+      function askReason(title, decision, btnLabel) {
+        var body = h('<div><label class="f"><span>السبب (لازم)</span><textarea class="i" name="reason" placeholder="اكتب إيه اللي محتاج يتعدل"></textarea></label></div>');
+        openModal(title, body, [
+          { label: btnLabel, cls: decision === 'reject' ? 'danger' : 'primary', onClick: function () {
+            var r = $('[name=reason]', body).value.trim();
+            if (!r) return Promise.reject(new Error('اكتب السبب'));
+            return review(decision, r);
+          } },
+          { label: 'إلغاء' }
+        ]);
+        setTimeout(function () { var t = $('[name=reason]', body); if (t) t.focus(); }, 50);
+      }
+      if (A) {
+        $('#sap').onclick = function () { var b = this; if (!confirmInline(b, 'دوس تاني للتأكيد')) return; b.disabled = true; review('approve').catch(function (e) { toast(e.message, true); b.disabled = false; }); };
+        $('#srj').onclick = function () { askReason('رفض التوصيف', 'reject', 'رفض'); };
+        $('#src').onclick = function () { askReason('إعادة نظر في التوصيف', 'reconsider', 'إعادة نظر'); };
+        $('#sdel').onclick = function () {
+          openModal('مسح التوصيف', '<p>هيتمسح توصيف <b>' + esc(sp.clientName) + '</b>. ' + TRASH_NOTE() + ' متأكد؟</p>', [
+            { label: 'أيوه امسح', cls: 'primary', onClick: function () { return api('deleteSpec', { id: sp.id }).then(function () { toast('اتمسح'); location.hash = '#/specs'; }); } },
+            { label: 'لأ' }
+          ]);
+        };
+      }
+    }).catch(function (e) { main.innerHTML = '<div class="empty">' + esc(e.message) + '<div style="margin-top:12px"><a class="btn" href="#/specs">رجوع</a></div></div>'; });
+  }
+
+  function viewSpecEditor(id) {
+    var main = shell('specs');
+    main.innerHTML = '<div class="spinner"></div>';
+    Promise.all([id ? api('getSpec', { id: id }) : Promise.resolve(null), api('specCases')]).then(function (r) {
+      var sp = r[0], cases = r[1];
+      if (sp && sp.status === 'approved') { location.hash = '#/spec/' + sp.id; return; }
+      var d = sp ? clone(sp.data || {}) : {};
+      d.comp = d.comp || {};
+      F.SPEC_COMPONENTS.forEach(function (k) { d.comp[k] = d.comp[k] || { brand: '', code: '', size: '', qty: '', notes: '' }; });
+      var st = { caseId: sp ? sp.caseId : '', clientName: sp ? sp.clientName : '', fileNo: sp ? sp.fileNo : '', date: sp ? sp.date : todayISO() };
+      if (!sp) { d.signName = S.user.name; d.signDate = todayISO(); d.testSocket = ''; }
+      function radios(k, opts, other) {
+        return '<div class="row wrap">' + opts.map(function (o) {
+          return '<label class="chk"><input type="radio" name="r_' + k + '" data-k="' + k + '" value="' + esc(o) + '"' + (d[k] === o ? ' checked' : '') + '>' + esc(o) + '</label>';
+        }).join('') + '</div>' + (other ? sinp('Other', other, d[other]) : '');
+      }
+      function sinp(label, k, v, o) { o = o || {}; return '<label class="f"><span>' + label + '</span><input class="i' + (o.ltr ? ' ltr' : '') + '" data-k="' + k + '"' + (o.type ? ' type="' + o.type + '"' : '') + ' value="' + esc(v == null ? '' : v) + '"></label>'; }
+      main.innerHTML =
+        '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button><div class="t"><h1>' + (sp ? 'تعديل التوصيف' : 'توصيف جديد') + '</h1><div class="fno">Prosthesis Specification</div></div>' +
+        '<div class="actions-bar"><button class="btn primary" id="ssv">' + (sp ? 'حفظ وإرسال للمراجعة' : 'حفظ وإرسال للمراجعة') + '</button></div></div>' +
+        (sp && sp.reason ? '<div class="sbanner"><b>' + (sp.status === 'reconsider' ? 'سبب إعادة النظر' : 'سبب الرفض') + ':</b> ' + esc(sp.reason) + '</div>' : '') +
+        '<div class="editor"><div class="card panel" id="sfp">' +
+        '<fieldset><legend>العميل</legend><label class="f"><span>اختار الحالة</span><select class="i" id="scase"><option value="">— من غير حالة / اكتب الاسم بإيدك —</option>' +
+        cases.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === st.caseId ? ' selected' : '') + '>' + esc(c.name) + ' · ' + esc(c.fileNo) + '</option>'; }).join('') + '</select></label>' +
+        '<div class="grid2">' + sinp('اسم العميل', 'clientName', st.clientName) + sinp('رقم الملف', 'fileNo', st.fileNo, { ltr: 1 }) + '</div>' + sinp('التاريخ', 'date', st.date, { type: 'date' }) + '</fieldset>' +
+        '<fieldset><legend>1 · Socket</legend><span class="muted small">Design</span>' + radios('design', SPEC_DESIGNS, 'designOther') +
+        '<span class="muted small">Test socket</span><div class="row wrap"><label class="chk"><input type="radio" name="r_test" data-k="testSocket" value="yes"' + (d.testSocket === 'yes' ? ' checked' : '') + '>Yes</label>' +
+        '<label class="chk"><input type="radio" name="r_test" data-k="testSocket" value="no"' + (d.testSocket === 'no' ? ' checked' : '') + '>No</label></div>' + sinp('Number of test sockets', 'testCount', d.testCount, { ltr: 1 }) +
+        '<span class="muted small">Definitive socket</span>' + radios('definitive', SPEC_DEFS, 'definitiveOther') +
+        '<div class="grid2">' + sinp('Lamination colour / finish', 'colour', d.colour, { ltr: 1 }) + sinp('Measurement method / scan ID', 'scan', d.scan, { ltr: 1 }) + '</div></fieldset>' +
+        '<fieldset><legend>2 · Components</legend>' + F.SPEC_COMPONENTS.map(function (k) {
+          var c = d.comp[k];
+          return '<div class="scomp"><b>' + SPEC_COMP_NAMES[k] + '</b><div class="scgrid">' +
+            ['brand', 'code', 'size', 'qty', 'notes'].map(function (f) {
+              return '<input class="i ltr" data-k="comp.' + k + '.' + f + '" placeholder="' + { brand: 'Brand / model', code: 'Code', size: 'Size', qty: 'Qty', notes: 'Notes' }[f] + '" value="' + esc(c[f]) + '">';
+            }).join('') + '</div></div>';
+        }).join('') + '</fieldset>' +
+        '<fieldset><legend>التوقيع</legend><div class="grid2">' + sinp('Signature (الاسم)', 'signName', d.signName) + sinp('Date', 'signDate', d.signDate, { type: 'date' }) + '</div></fieldset>' +
+        '</div><div class="preview"><div class="preview-box" id="spv"></div></div></div>';
+      var panel = $('#sfp');
+      function vals() { var v = clone(d); v.clientName = st.clientName; v.fileNo = st.fileNo; v.date = st.date; return v; }
+      var t;
+      function drawPv() { var pv = $('#spv'); if (!pv) return; pv.innerHTML = ''; var w = Math.min(pv.clientWidth - 28, 760); F.FORMS.spec.pages.forEach(function (p) { pv.appendChild(F.renderPage(p, vals(), w / p.w)); }); }
+      panel.addEventListener('input', function (e) {
+        var k = e.target.dataset.k; if (!k) return;
+        if (e.target.type === 'radio' && !e.target.checked) return;
+        if (k === 'clientName' || k === 'fileNo' || k === 'date') st[k] = e.target.value; else setPath(d, k, e.target.value);
+        clearTimeout(t); t = setTimeout(drawPv, 60);
+      });
+      panel.addEventListener('change', function (e) { if (e.target.type === 'radio') drawPv(); });
+      $('#scase').onchange = function () {
+        var c = cases.filter(function (x) { return x.id === this.value; }, this)[0];
+        st.caseId = this.value;
+        if (c) { st.clientName = c.name; st.fileNo = c.fileNo; $('[data-k=clientName]', panel).value = c.name; $('[data-k=fileNo]', panel).value = c.fileNo; }
+        drawPv();
+      };
+      $('#bk').onclick = function () { location.hash = sp ? '#/spec/' + sp.id : '#/specs'; };
+      $('#ssv').onclick = function () {
+        var b = this;
+        if (!st.clientName.trim()) { toast('اكتب اسم العميل', true); return; }
+        b.disabled = true;
+        api('saveSpec', { spec: { id: sp ? sp.id : undefined, caseId: st.caseId, clientName: st.clientName, fileNo: st.fileNo, date: st.date, data: d } }).then(function (n) {
+          toast('اتبعت للمراجعة ✓'); location.hash = '#/spec/' + n.id;
+        }).catch(function (e) { toast(e.message, true); b.disabled = false; });
+      };
+      drawPv(); window.onresize = drawPv;
+    }).catch(function (e) { main.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
   /* ======================= admin: orgs ======================= */
 
   function viewOrgs() {
@@ -1416,7 +1601,7 @@
   function viewUsers() {
     var main = shell('users');
     main.innerHTML = '<div class="row"><h1>المستخدمين</h1><span class="spacer"></span><button class="btn primary" id="nu">+ مستخدم جديد</button></div>' +
-      '<p class="muted"><b>أدمن</b>: كل حاجة · <b>موظف</b>: يسجل حالات ويرفع ملفات ويعمل نماذج · <b>جهة</b>: يشوف حالات جهته بس من غير تعديل</p><div id="ul"><div class="spinner"></div></div>';
+      '<p class="muted"><b>أدمن</b>: كل حاجة · <b>موظف</b>: يسجل حالات ويرفع ملفات ويعمل نماذج · <b>جهة</b>: يشوف حالات جهته بس من غير تعديل · <b>توصيف</b>: يشوف صفحة التوصيف بس ويملا فورم توصيف الطرف</p><div id="ul"><div class="spinner"></div></div>';
     $('#nu').onclick = function () { userModal({ role: 'staff' }); };
     Promise.all([api('listUsers'), api('listOrgs')]).then(function (r) {
       S.orgs = r[1].map(function (o) { return { id: o.id, name: o.name, phone: o.phone, active: o.active === 'true' }; });
@@ -1443,7 +1628,7 @@
     var body = h('<div style="display:grid;gap:12px">' +
       '<label class="f"><span>الاسم</span><input class="i" name="name" value="' + esc(u.name || '') + '"></label>' +
       '<label class="f"><span>اسم المستخدم (إنجليزي)</span><input class="i ltr" name="username" autocapitalize="none" value="' + esc(u.username || '') + '"></label>' +
-      '<label class="f"><span>النوع</span><select class="i" name="role"><option value="staff">موظف</option><option value="org">جهة</option><option value="admin">أدمن</option></select></label>' +
+      '<label class="f"><span>النوع</span><select class="i" name="role"><option value="staff">موظف</option><option value="org">جهة</option><option value="spec">توصيف</option><option value="admin">أدمن</option></select></label>' +
       '<label class="f" id="orgF"><span>الجهة</span><select class="i" name="orgId"><option value="">اختار الجهة</option>' +
       S.orgs.map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.name) + '</option>'; }).join('') + '</select></label>' +
       '<label class="f"><span>' + (u.id ? 'باسورد جديد (سيبه فاضي لو مش عايز تغيّره)' : 'الباسورد (6 حروف على الأقل)') + '</span>' +
