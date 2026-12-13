@@ -1373,6 +1373,8 @@
     rotator: 'Rotator / shock absorber', cover: 'Cosmetic cover / foam', other1: 'Other', other2: 'Other' };
   var SPEC_COMP_AR = { liner: 'الليْنر', suspension: 'نظام التعليق', knee: 'مفصل الركبة', foot: 'القدم', pylon: 'الماسورة', adapters1: 'الوصلات / الأدابتر', adapters2: 'الوصلات / الأدابتر',
     rotator: 'روتيتور / ممتص صدمات', cover: 'كسوة تجميلية / فوم', other1: 'أخرى', other2: 'أخرى' };
+  var SPEC_OPT_AR = { 'TSB': 'تحميل كلي', 'PTB': 'وتر الرضفة', 'Ischial containment': 'احتواء عظمة الجلوس', 'Quadrilateral': 'رباعي الأضلاع', 'Sub-ischial': 'تحت عظمة الجلوس',
+    'Carbon lamination': 'لامينيشن كربون', 'Acrylic lamination': 'لامينيشن أكريليك', 'Polypropylene': 'بولي بروبلين', 'Flexible inner + frame': 'داخلي مرن + فريم' };
   var SPEC_DESIGNS = ['TSB', 'PTB', 'Ischial containment', 'Quadrilateral', 'Sub-ischial'];
   var SPEC_DEFS = ['Carbon lamination', 'Acrylic lamination', 'Polypropylene', 'Flexible inner + frame'];
   function specPill(st) { return '<span class="spill sp-' + esc(st) + '">' + esc(SPEC_ST[st] || st) + '</span>'; }
@@ -1489,7 +1491,7 @@
       if (!sp) { d.signName = S.user.name; d.signDate = todayISO(); d.testSocket = ''; }
       function radios(k, opts, other) {
         return '<div class="row wrap">' + opts.map(function (o) {
-          return '<label class="chk"><input type="radio" name="r_' + k + '" data-k="' + k + '" value="' + esc(o) + '"' + (d[k] === o ? ' checked' : '') + '>' + esc(o) + '</label>';
+          return '<label class="chk"><input type="radio" name="r_' + k + '" data-k="' + k + '" value="' + esc(o) + '"' + (d[k] === o ? ' checked' : '') + '>' + esc(o) + (SPEC_OPT_AR[o] ? ' · ' + SPEC_OPT_AR[o] : '') + '</label>';
         }).join('') + '</div>' + (other ? sinp('Other · أخرى', other, d[other]) : '');
       }
       function sinp(label, k, v, o) { o = o || {}; return '<label class="f"><span>' + label + '</span><input class="i' + (o.ltr ? ' ltr' : '') + '" data-k="' + k + '"' + (o.type ? ' type="' + o.type + '"' : '') + ' value="' + esc(v == null ? '' : v) + '"></label>'; }
