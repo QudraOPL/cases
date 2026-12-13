@@ -1371,6 +1371,8 @@
   var SPEC_ST = { pending: 'بانتظار المراجعة', approved: 'معتمد', rejected: 'مرفوض', reconsider: 'إعادة نظر' };
   var SPEC_COMP_NAMES = { liner: 'Liner', suspension: 'Suspension', knee: 'Knee unit', foot: 'Foot', pylon: 'Pylon / tube', adapters1: 'Adapters', adapters2: 'Adapters',
     rotator: 'Rotator / shock absorber', cover: 'Cosmetic cover / foam', other1: 'Other', other2: 'Other' };
+  var SPEC_COMP_AR = { liner: 'الليْنر', suspension: 'نظام التعليق', knee: 'مفصل الركبة', foot: 'القدم', pylon: 'الماسورة', adapters1: 'الوصلات / الأدابتر', adapters2: 'الوصلات / الأدابتر',
+    rotator: 'روتيتور / ممتص صدمات', cover: 'كسوة تجميلية / فوم', other1: 'أخرى', other2: 'أخرى' };
   var SPEC_DESIGNS = ['TSB', 'PTB', 'Ischial containment', 'Quadrilateral', 'Sub-ischial'];
   var SPEC_DEFS = ['Carbon lamination', 'Acrylic lamination', 'Polypropylene', 'Flexible inner + frame'];
   function specPill(st) { return '<span class="spill sp-' + esc(st) + '">' + esc(SPEC_ST[st] || st) + '</span>'; }
@@ -1488,29 +1490,29 @@
       function radios(k, opts, other) {
         return '<div class="row wrap">' + opts.map(function (o) {
           return '<label class="chk"><input type="radio" name="r_' + k + '" data-k="' + k + '" value="' + esc(o) + '"' + (d[k] === o ? ' checked' : '') + '>' + esc(o) + '</label>';
-        }).join('') + '</div>' + (other ? sinp('Other', other, d[other]) : '');
+        }).join('') + '</div>' + (other ? sinp('Other · أخرى', other, d[other]) : '');
       }
       function sinp(label, k, v, o) { o = o || {}; return '<label class="f"><span>' + label + '</span><input class="i' + (o.ltr ? ' ltr' : '') + '" data-k="' + k + '"' + (o.type ? ' type="' + o.type + '"' : '') + ' value="' + esc(v == null ? '' : v) + '"></label>'; }
       main.innerHTML =
-        '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button><div class="t"><h1>' + (sp ? 'تعديل التوصيف' : 'توصيف جديد') + '</h1><div class="fno">Prosthesis Specification</div></div>' +
+        '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button><div class="t"><h1>' + (sp ? 'تعديل التوصيف' : 'توصيف جديد') + '</h1><div class="fno">Prosthesis Specification · توصيف الطرف الصناعي</div></div>' +
         '<div class="actions-bar"><button class="btn primary" id="ssv">' + (sp ? 'حفظ وإرسال للمراجعة' : 'حفظ وإرسال للمراجعة') + '</button></div></div>' +
         (sp && sp.reason ? '<div class="sbanner"><b>' + (sp.status === 'reconsider' ? 'سبب إعادة النظر' : 'سبب الرفض') + ':</b> ' + esc(sp.reason) + '</div>' : '') +
         '<div class="editor"><div class="card panel" id="sfp">' +
-        '<fieldset><legend>العميل</legend>' +
-        '<div class="grid2">' + sinp('اسم العميل', 'clientName', st.clientName) + sinp('رقم الملف', 'fileNo', st.fileNo, { ltr: 1 }) + '</div>' + sinp('التاريخ', 'date', st.date, { type: 'date' }) + '</fieldset>' +
-        '<fieldset><legend>1 · Socket</legend><span class="muted small">Design</span>' + radios('design', SPEC_DESIGNS, 'designOther') +
-        '<span class="muted small">Test socket</span><div class="row wrap"><label class="chk"><input type="radio" name="r_test" data-k="testSocket" value="yes"' + (d.testSocket === 'yes' ? ' checked' : '') + '>Yes</label>' +
-        '<label class="chk"><input type="radio" name="r_test" data-k="testSocket" value="no"' + (d.testSocket === 'no' ? ' checked' : '') + '>No</label></div>' + sinp('Number of test sockets', 'testCount', d.testCount, { ltr: 1 }) +
-        '<span class="muted small">Definitive socket</span>' + radios('definitive', SPEC_DEFS, 'definitiveOther') +
-        '<div class="grid2">' + sinp('Lamination colour / finish', 'colour', d.colour, { ltr: 1 }) + sinp('Measurement method / scan ID', 'scan', d.scan, { ltr: 1 }) + '</div></fieldset>' +
-        '<fieldset><legend>2 · Components</legend>' + F.SPEC_COMPONENTS.map(function (k) {
+        '<fieldset><legend>Client · العميل</legend>' +
+        '<div class="grid2">' + sinp('Client name · اسم العميل', 'clientName', st.clientName) + sinp('File no. · رقم الملف', 'fileNo', st.fileNo, { ltr: 1 }) + '</div>' + sinp('Date · التاريخ', 'date', st.date, { type: 'date' }) + '</fieldset>' +
+        '<fieldset><legend>1 · Socket · السوكت</legend><span class="muted small">Design · التصميم</span>' + radios('design', SPEC_DESIGNS, 'designOther') +
+        '<span class="muted small">Test socket · السوكت التجريبي</span><div class="row wrap"><label class="chk"><input type="radio" name="r_test" data-k="testSocket" value="yes"' + (d.testSocket === 'yes' ? ' checked' : '') + '>Yes · نعم</label>' +
+        '<label class="chk"><input type="radio" name="r_test" data-k="testSocket" value="no"' + (d.testSocket === 'no' ? ' checked' : '') + '>No · لا</label></div>' + sinp('Number of test sockets · عدد السوكتات التجريبية', 'testCount', d.testCount, { ltr: 1 }) +
+        '<span class="muted small">Definitive socket · السوكت النهائي</span>' + radios('definitive', SPEC_DEFS, 'definitiveOther') +
+        '<div class="grid2">' + sinp('Lamination colour / finish · لون / تشطيب اللامينيشن', 'colour', d.colour, { ltr: 1 }) + sinp('Measurement method / scan ID · طريقة القياس / رقم السكان', 'scan', d.scan, { ltr: 1 }) + '</div></fieldset>' +
+        '<fieldset><legend>2 · Components · المكونات</legend>' + F.SPEC_COMPONENTS.map(function (k) {
           var c = d.comp[k];
-          return '<div class="scomp"><b>' + SPEC_COMP_NAMES[k] + '</b><div class="scgrid">' +
+          return '<div class="scomp"><b>' + SPEC_COMP_NAMES[k] + ' · ' + SPEC_COMP_AR[k] + '</b><div class="scgrid">' +
             ['brand', 'code', 'size', 'qty', 'notes'].map(function (f) {
-              return '<input class="i ltr" data-k="comp.' + k + '.' + f + '" placeholder="' + { brand: 'Brand / model', code: 'Code', size: 'Size', qty: 'Qty', notes: 'Notes' }[f] + '" value="' + esc(c[f]) + '">';
+              return '<input class="i ltr" data-k="comp.' + k + '.' + f + '" placeholder="' + { brand: 'Brand / model', code: 'Code', size: 'Size', qty: 'Qty', notes: 'Notes · ملاحظات' }[f] + '" value="' + esc(c[f]) + '">';
             }).join('') + '</div></div>';
         }).join('') + '</fieldset>' +
-        '<fieldset><legend>التوقيع</legend><div class="grid2">' + sinp('Signature (الاسم)', 'signName', d.signName) + sinp('Date', 'signDate', d.signDate, { type: 'date' }) + '</div></fieldset>' +
+        '<fieldset><legend>Signature · التوقيع</legend><div class="grid2">' + sinp('Signature (name) · التوقيع (الاسم)', 'signName', d.signName) + sinp('Date · التاريخ', 'signDate', d.signDate, { type: 'date' }) + '</div></fieldset>' +
         '</div><div class="preview"><div class="preview-box" id="spv"></div></div></div>';
       var panel = $('#sfp');
       function vals() { var v = clone(d); v.clientName = st.clientName; v.fileNo = st.fileNo; v.date = st.date; return v; }

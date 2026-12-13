@@ -47,8 +47,8 @@
     var L = function (k, r, o) { return Object.assign({ k: k, r: r, align: 'left', dir: 'auto', size: 9.5 }, o || {}); };
     var C = function (k, eq, r) { return { k: k, eq: eq, check: true, r: r }; };
     var it = [
-      L('clientName', [75.2, 61, 295.5, 74.5], { size: 10.5 }), L('fileNo', [341.4, 61, 431.7, 74.5], { size: 10.5, dir: 'ltr' }),
-      L('date', [468, 61, 567.5, 74.5], { size: 10.5, fmt: 'date' }),
+      L('clientName', [111, 61, 295.5, 74.5], { size: 10.5 }), L('fileNo', [372, 61, 431.7, 74.5], { size: 10.5, dir: 'ltr' }),
+      L('date', [492, 61, 567.5, 74.5], { size: 10.5, fmt: 'date' }),
       C('design', 'TSB', [139.5, 115.6, 146.8, 123]), C('design', 'PTB', [174.7, 115.6, 182.1, 123]), C('design', 'Ischial containment', [210.7, 115.6, 218, 123]),
       C('design', 'Quadrilateral', [300.2, 115.6, 307.6, 123]), C('design', 'Sub-ischial', [367.1, 115.6, 374.4, 123]),
       L('designOther', [451.5, 111.5, 488.2, 122.6], { size: 8.5 }),
@@ -75,7 +75,7 @@
       title: 'توصيف الطرف',
       short: 'توصيف',
       paper: { w: 210, h: 297 },
-      pages: [{ bg: 'assets/spec.png', w: 595.92, h: 841.92, items: specItems }]
+      pages: [{ bg: 'assets/spec-bi.png', w: 595.92, h: 841.92, items: specItems }]
     },
     delivery: {
       title: 'نموذج استلام نهائي',
