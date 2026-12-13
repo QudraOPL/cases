@@ -77,7 +77,7 @@
     '✎ تعديل الفورم': '✎ Edit form', 'السجل': 'History', 'اتعمل': 'Created', 'اتعدل واتبعت للمراجعة': 'Edited & resubmitted', 'اتعتمد': 'Approved', 'اترفض': 'Rejected',
     'تعديل التوصيف': 'Edit specification', 'توصيف جديد': 'New specification', 'حفظ وإرسال للمراجعة': 'Save & submit for review', 'العميل': 'Client',
     'اختار الحالة': 'Choose the case', '— من غير حالة / اكتب الاسم بإيدك —': '— No case / type the name —', 'التوقيع': 'Signature', 'Signature (الاسم)': 'Signature (name)',
-    'رفض التوصيف': 'Reject specification', 'إعادة نظر في التوصيف': 'Reconsider specification', 'السبب (لازم)': 'Reason (required)',
+    'رفض التوصيف': 'Reject specification', '👤 عملها:': '👤 Created by:', 'إعادة نظر في التوصيف': 'Reconsider specification', 'السبب (لازم)': 'Reason (required)',
     'اكتب إيه اللي محتاج يتعدل': 'Write what needs to change', 'رفض': 'Reject', 'اكتب السبب': 'Enter the reason', 'اتبعت للمراجعة ✓': 'Submitted for review ✓',
     'مسح التوصيف': 'Delete specification', '✓ معتمد': '✓ Approved', '— ظاهر للأدمن بس': '— visible to admins only',
     ': يشوف صفحة التوصيف بس ويملا فورم توصيف الطرف': ': sees only the Specifications page and fills prosthesis specification forms',

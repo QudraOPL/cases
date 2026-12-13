@@ -1404,7 +1404,7 @@
         $('#sl').innerHTML = !list.length ? '<div class="empty">لسه مفيش توصيفات</div>' : !rows.length ? '<div class="empty">مفيش توصيفات هنا</div>' :
           '<div class="spec-list">' + rows.map(function (x) {
             return '<div class="card spec-row" data-id="' + esc(x.id) + '"><span class="sic">📐</span><div class="t"><b>' + esc(x.clientName) + '</b>' +
-              '<div class="muted small">' + (x.fileNo ? '<span class="ltr">' + esc(x.fileNo) + '</span> · ' : '') + '<span class="ltr">' + esc(F.fmtDate(x.date)) + '</span>' + (x.by ? ' · ' + esc(x.by) : '') + '</div>' +
+              '<div class="muted small">' + (x.fileNo ? '<span class="ltr">' + esc(x.fileNo) + '</span> · ' : '') + '<span class="ltr">' + esc(F.fmtDate(x.date)) + '</span></div>' + (x.by ? '<div class="sby small">👤 عملها: <b>' + esc(x.by) + '</b></div>' : '') +
               ((x.status === 'rejected' || x.status === 'reconsider') && x.reason ? '<div class="sreason small">السبب: ' + esc(x.reason) + '</div>' : '') + '</div>' +
               specPill(x.status) + '</div>';
           }).join('') + '</div>';
@@ -1423,7 +1423,7 @@
       var LOG = { create: 'اتعمل', edit: 'اتعدل واتبعت للمراجعة', approve: 'اتعتمد', reject: 'اترفض', reconsider: 'إعادة نظر' };
       main.innerHTML =
         '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button><div class="t"><h1>توصيف الطرف · ' + esc(sp.clientName) + '</h1>' +
-        '<div class="fno">' + (sp.fileNo ? '<span class="ltr">' + esc(sp.fileNo) + '</span> · ' : '') + '<span class="ltr">' + esc(F.fmtDate(sp.date)) + '</span> · ' + esc(sp.by) + '</div></div>' + specPill(sp.status) + '</div>' +
+        '<div class="fno">' + (sp.fileNo ? '<span class="ltr">' + esc(sp.fileNo) + '</span> · ' : '') + '<span class="ltr">' + esc(F.fmtDate(sp.date)) + '</span></div>' + (sp.by ? '<div class="sby">👤 عملها: <b>' + esc(sp.by) + '</b> · <span class="ltr">' + esc(fmtDT(sp.at)) + '</span></div>' : '') + '</div>' + specPill(sp.status) + '</div>' +
         ((sp.status === 'rejected' || sp.status === 'reconsider') && sp.reason ? '<div class="sbanner"><b>' + (sp.status === 'rejected' ? 'سبب الرفض' : 'سبب إعادة النظر') + ':</b> ' + esc(sp.reason) + '</div>' : '') +
         (sp.status === 'approved' ? '<div class="sbanner ok">✓ معتمد' + (sp.reviewedBy ? ' · ' + esc(sp.reviewedBy) : '') + ' · <span class="ltr">' + esc(fmtDT(sp.reviewedAt)) + '</span> — ظاهر للأدمن بس</div>' : '') +
         '<div class="actions-bar spec-actions">' +
