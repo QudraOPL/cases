@@ -7,7 +7,7 @@
   var CHUNK = 4 * 1024 * 1024; // 4 MB (multiple of 256 KB, required by Drive resumable uploads)
 
   var S = { token: null, user: null, statuses: [], orgs: [], cases: null, cur: null, thumbs: {}, blobs: {}, caseCache: {} };
-  var ROLE = { admin: 'أدمن', staff: 'موظف', org: 'جهة', spec: 'توصيف' };
+  var ROLE = { admin: 'أدمن', staff: 'موظف', org: 'جهة', spec: 'توصيف', stock: 'مخزن' };
   var PROSTHESIS = ['مشط القدم', 'تحت الركبة', 'مفصل الركبة', 'فوق الركبة', 'مفصل الحوض', 'تحت الكوع', 'فوق الكوع', 'مفصل الكتف', 'أخرى'];
   var METHODS = [['cash', 'كاش'], ['card', 'فيزا / كارت'], ['transfer', 'InstaPay / تحويل بنكي'], ['wallet', 'محفظة إلكترونية']];
   var CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED', 'KWD', 'GBP'];
@@ -187,14 +187,15 @@
   /* ======================= shell / router ======================= */
 
   function shell(active) {
-    var nav = S.user.role === 'spec' ? [] : [['cases', '#/cases', 'الحالات']];
+    var nav = S.user.role === 'spec' || S.user.role === 'stock' ? [] : [['cases', '#/cases', 'الحالات']];
     if (isAdmin() || S.user.role === 'spec') nav.push(['specs', '#/specs', 'التوصيف']);
+    if (isAdmin() || S.user.role === 'stock') nav.push(['stock', '#/stock', 'المخزن']);
     if (isAdmin()) nav.push(['orgs', '#/orgs', 'الجهات'], ['users', '#/users', 'المستخدمين'], ['settings', '#/settings', 'الإعدادات']);
     if (S.user.isOwner) nav.push(['trash', '#/trash', 'المحذوفات']);
     nav.push(['account', '#/account', 'حسابي']);
     var who = esc(S.user.name) + (S.user.role === 'org' ? ' · <span class="org">' + esc(orgName(S.user.orgId)) + '</span>' : ' · ' + ROLE[S.user.role]);
     $('#app').innerHTML =
-      '<header class="topbar"><a href="' + (S.user.role === 'spec' ? '#/specs' : '#/cases') + '"><img class="logo" src="assets/logo-white.png" alt="qudra"></a>' +
+      '<header class="topbar"><a href="' + (S.user.role === 'spec' ? '#/specs' : S.user.role === 'stock' ? '#/stock' : '#/cases') + '"><img class="logo" src="assets/logo-white.png" alt="qudra"></a>' +
       '<nav>' + nav.map(function (n) { return '<a href="' + n[1] + '"' + (n[0] === active ? ' class="on"' : '') + '>' + n[2] + '</a>'; }).join('') + '</nav>' +
       '<div class="who"><span>' + who + '</span>' + I18N.button() + '<button id="lo">خروج</button></div></header><main id="main"></main>';
     $('#lo').onclick = logout;
@@ -207,6 +208,8 @@
     var parts = (location.hash || '#/cases').replace(/^#\/?/, '').split('/');
     var p0 = parts[0];
     if (S.user.role === 'spec' && ['specs', 'spec', 'account'].indexOf(p0) < 0) { location.replace('#/specs'); return; }
+    if (S.user.role === 'stock' && ['stock', 'account'].indexOf(p0) < 0) { location.replace('#/stock'); return; }
+    if (p0 === 'stock' && (isAdmin() || S.user.role === 'stock')) return viewStock();
     if ((p0 === 'specs' || p0 === 'spec') && (isAdmin() || S.user.role === 'spec')) {
       if (p0 === 'spec' && parts[1] === 'new') return viewSpecEditor(null);
       if (p0 === 'spec' && parts[1] && parts[2] === 'edit') return viewSpecEditor(parts[1]);
@@ -1426,6 +1429,7 @@
         '<div class="fno">' + (sp.fileNo ? '<span class="ltr">' + esc(sp.fileNo) + '</span> · ' : '') + '<span class="ltr">' + esc(F.fmtDate(sp.date)) + '</span></div>' + (sp.by ? '<div class="sby">👤 عملها: <b>' + esc(sp.by) + '</b> · <span class="ltr">' + esc(fmtDT(sp.at)) + '</span></div>' : '') + '</div>' + specPill(sp.status) + '</div>' +
         ((sp.status === 'rejected' || sp.status === 'reconsider') && sp.reason ? '<div class="sbanner"><b>' + (sp.status === 'rejected' ? 'سبب الرفض' : 'سبب إعادة النظر') + ':</b> ' + esc(sp.reason) + '</div>' : '') +
         (sp.status === 'approved' ? '<div class="sbanner ok">✓ معتمد' + (sp.reviewedBy ? ' · ' + esc(sp.reviewedBy) : '') + ' · <span class="ltr">' + esc(fmtDT(sp.reviewedAt)) + '</span> — ظاهر للأدمن بس</div>' : '') +
+        (sp.stockOut && sp.stockOut.length ? '<div class="sbanner stk"><b>📦 اتصرف من المخزن:</b> ' + sp.stockOut.map(function (l) { return esc(l.name) + ' × ' + l.qty + (l.unit ? ' ' + esc(l.unit) : ''); }).join(' · ') + '</div>' : '') +
         '<div class="actions-bar spec-actions">' +
         (A ? '<button class="btn ok" id="sap"' + (sp.status === 'pending' ? '' : ' disabled') + '>✓ اعتماد</button>' +
           '<button class="btn danger" id="srj"' + (sp.status === 'pending' ? '' : ' disabled') + '>✗ رفض</button>' +
@@ -1465,7 +1469,7 @@
         setTimeout(function () { var t = $('[name=reason]', body); if (t) t.focus(); }, 50);
       }
       if (A) {
-        $('#sap').onclick = function () { var b = this; if (!confirmInline(b, 'دوس تاني للتأكيد')) return; b.disabled = true; review('approve').catch(function (e) { toast(e.message, true); b.disabled = false; }); };
+        $('#sap').onclick = function () { var b = this; if (!confirmInline(b, (specHasStock(sp) ? 'هيتصرف من المخزن · ' : '') + 'دوس تاني للتأكيد')) return; b.disabled = true; review('approve').catch(function (e) { toast(e.message, true); b.disabled = false; }); };
         $('#srj').onclick = function () { askReason('رفض التوصيف', 'reject', 'رفض'); };
         $('#src').onclick = function () { askReason('إعادة نظر في التوصيف', 'reconsider', 'إعادة نظر'); };
         $('#sdel').onclick = function () {
@@ -1478,11 +1482,90 @@
     }).catch(function (e) { main.innerHTML = '<div class="empty">' + esc(e.message) + '<div style="margin-top:12px"><a class="btn" href="#/specs">رجوع</a></div></div>'; });
   }
 
+  function specHasStock(sp) { var c = (sp.data || {}).comp || {}; return Object.keys(c).some(function (k) { return c[k] && c[k].item; }); }
+
+  /* ======================= stock (shared with the staff app's warehouse) ======================= */
+
+  function viewStock() {
+    var main = shell('stock');
+    main.innerHTML = '<div class="row"><h1>المخزن</h1><span class="spacer"></span><button class="btn" id="srl">↻ تحديث</button></div>' +
+      '<p class="muted">نفس مخزن أبلكيشن الموظفين: أي إضافة أو صرف هنا بيظهر هناك على طول. اعتماد التوصيف بيصرف الأصناف اللي فيه.</p>' +
+      '<input class="i" id="sq" placeholder="بحث بالاسم أو الكود أو الفئة"><div class="row wrap chips" id="sk"></div><div id="sl"><div class="spinner"></div></div>';
+    var items = [], q = '', only = S.stockOnly || '';
+    function draw() {
+      var low = items.filter(function (x) { return x.min > 0 && x.qty <= x.min; }).length;
+      $('#sk').innerHTML = '<button class="chip' + (!only ? ' on' : '') + '" data-f="">الكل <b>' + items.length + '</b></button>' +
+        '<button class="chip' + (only === 'low' ? ' on' : '') + '" data-f="low">قرب يخلص <b>' + low + '</b></button>' +
+        '<button class="chip' + (only === 'zero' ? ' on' : '') + '" data-f="zero">خلصان <b>' + items.filter(function (x) { return x.qty <= 0; }).length + '</b></button>';
+      $$('#sk .chip').forEach(function (b) { b.onclick = function () { only = S.stockOnly = b.dataset.f; draw(); }; });
+      var ql = q.toLowerCase();
+      var list = items.filter(function (x) {
+        if (only === 'low' && !(x.min > 0 && x.qty <= x.min)) return false;
+        if (only === 'zero' && x.qty > 0) return false;
+        return !ql || (x.name + ' ' + x.code + ' ' + x.cat + ' ' + x.kind + ' ' + x.place).toLowerCase().indexOf(ql) >= 0;
+      });
+      if (!list.length) { $('#sl').innerHTML = '<div class="empty">' + (items.length ? 'مفيش أصناف بالبحث ده' : 'المخزن فاضي. الأصناف بتتضاف من أبلكيشن الموظفين') + '</div>'; return; }
+      $('#sl').innerHTML = '<div class="tbl-wrap"><table class="t stock-t"><tr><th>الصنف</th><th>الكود</th><th>الفئة</th><th>الكمية</th><th>المكان</th><th></th></tr>' + list.map(function (x) {
+        var cls = x.qty <= 0 ? 'zero' : x.min > 0 && x.qty <= x.min ? 'low' : '';
+        return '<tr><td><b>' + esc(x.name) + '</b>' + (x.kind ? '<div class="muted small">' + esc(x.kind) + '</div>' : '') + '</td><td class="ltr">' + esc(x.code) + '</td><td>' + esc(x.cat) + '</td>' +
+          '<td><span class="sq ' + cls + '">' + x.qty + (x.unit ? ' ' + esc(x.unit) : '') + '</span>' + (x.min ? '<div class="muted small">الحد الأدنى ' + x.min + '</div>' : '') + '</td><td>' + esc(x.place) + '</td>' +
+          '<td style="white-space:nowrap"><button class="btn sm" data-mv="in" data-c="' + esc(x.code) + '">+ إضافة</button> <button class="btn sm" data-mv="out" data-c="' + esc(x.code) + '"' + (x.qty > 0 ? '' : ' disabled') + '>− صرف</button> <button class="btn sm ghost" data-lg="' + esc(x.code) + '">الحركة</button></td></tr>';
+      }).join('') + '</table></div>';
+      $$('#sl [data-mv]').forEach(function (b) { b.onclick = function () { move(b.dataset.mv, items.filter(function (x) { return x.code === b.dataset.c; })[0]); }; });
+      $$('#sl [data-lg]').forEach(function (b) { b.onclick = function () { showLog(items.filter(function (x) { return x.code === b.dataset.lg; })[0]); }; });
+    }
+    function load() {
+      $('#sl').innerHTML = '<div class="spinner"></div>';
+      api('stockList').then(function (r) { items = r; draw(); }).catch(function (e) { $('#sl').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+    }
+    function move(type, x) {
+      var body = h('<div><p><b>' + esc(x.name) + '</b> · الموجود دلوقتي: ' + x.qty + (x.unit ? ' ' + esc(x.unit) : '') + '</p>' +
+        '<label class="f"><span>الكمية</span><input class="i ltr" name="qty" inputmode="decimal"></label>' +
+        '<label class="f"><span>ملاحظة' + (type === 'out' ? ' (اتصرف لمين / ليه)' : ' (جاي منين)') + '</span><input class="i" name="note"></label></div>');
+      openModal(type === 'in' ? 'إضافة للمخزن' : 'صرف من المخزن', body, [
+        { label: type === 'in' ? '+ إضافة' : '− صرف', cls: 'primary', onClick: function () {
+          return api('stockMove', { code: x.code, type: type, qty: $('[name=qty]', body).value, note: $('[name=note]', body).value }).then(function (r) {
+            x.qty = r.qty; toast('اتسجل ✓'); draw();
+          });
+        } },
+        { label: 'إلغاء' }
+      ]);
+      setTimeout(function () { $('[name=qty]', body).focus(); }, 50);
+    }
+    function showLog(x) {
+      openModal('حركة · ' + x.name, '<div id="slg"><div class="spinner"></div></div>', [{ label: 'قفل' }]);
+      api('stockLog', { code: x.code }).then(function (rows) {
+        $('#slg').innerHTML = rows.length ? '<div class="tbl-wrap"><table class="t"><tr><th>التاريخ</th><th>الحركة</th><th>الكمية</th><th>بعد</th><th>بواسطة</th><th>ملاحظة</th></tr>' + rows.map(function (l) {
+          return '<tr><td class="ltr">' + esc(l.at) + '</td><td>' + esc(l.type) + '</td><td>' + l.qty + '</td><td>' + l.after + '</td><td>' + esc(l.by) + '</td><td>' + esc(l.note) + '</td></tr>';
+        }).join('') + '</table></div>' : '<div class="empty">لسه مفيش حركة</div>';
+      }).catch(function (e) { $('#slg').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+    }
+    $('#sq').oninput = function () { q = this.value.trim(); draw(); };
+    $('#srl').onclick = load;
+    load();
+  }
+
   function viewSpecEditor(id) {
     var main = shell('specs');
     main.innerHTML = '<div class="spinner"></div>';
-    Promise.all([id ? api('getSpec', { id: id }) : Promise.resolve(null)]).then(function (r) {
-      var sp = r[0];
+    Promise.all([id ? api('getSpec', { id: id }) : Promise.resolve(null), api('stockList').catch(function () { return null; })]).then(function (r) {
+      var sp = r[0], STOCK = r[1] || [];
+      var stockBy = {}; STOCK.forEach(function (x) { stockBy[x.code] = x; });
+      function itemSelect(k, c) {
+        var cats = {}, order = [];
+        STOCK.forEach(function (x) { var g = x.cat || x.kind || 'أصناف'; if (!cats[g]) { cats[g] = []; order.push(g); } cats[g].push(x); });
+        var manual = !c.item && c.brand;
+        if (c.item && !stockBy[c.item]) order.unshift('__gone');
+        return '<select class="i sitem" data-comp="' + k + '"><option value="">— اختار من المخزن —</option>' +
+          (c.item && !stockBy[c.item] ? '<option value="' + esc(c.item) + '" selected>' + esc(c.brand || c.item) + ' (مش موجود في المخزن دلوقتي)</option>' : '') +
+          order.filter(function (g) { return g !== '__gone'; }).map(function (g) {
+            return '<optgroup label="' + esc(g) + '">' + cats[g].map(function (x) {
+              return '<option value="' + esc(x.code) + '"' + (c.item === x.code ? ' selected' : '') + (x.qty > 0 || c.item === x.code ? '' : ' disabled') + '>' + esc(x.name) + ' — متاح ' + x.qty + (x.unit ? ' ' + esc(x.unit) : '') + '</option>';
+            }).join('') + '</optgroup>';
+          }).join('') +
+          '<option value="__manual"' + (manual ? ' selected' : '') + '>✎ صنف مش في المخزن (اكتبه بإيدك)</option></select>' +
+          '<input class="i ltr sman" data-k="comp.' + k + '.brand" placeholder="Brand / model" value="' + esc(c.brand) + '"' + (manual ? '' : ' hidden') + '>';
+      }
       if (sp && sp.status === 'approved') { location.hash = '#/spec/' + sp.id; return; }
       var d = sp ? clone(sp.data || {}) : {};
       d.comp = d.comp || {};
@@ -1505,8 +1588,9 @@
         '<fieldset><legend>Components · المكونات</legend>' + F.SPEC_COMPONENTS.map(function (k) {
           var c = d.comp[k];
           return '<div class="scomp"><b>' + SPEC_COMP_NAMES[k] + ' · ' + SPEC_COMP_AR[k] + '</b><div class="scgrid">' +
-            ['brand', 'code', 'size', 'qty', 'notes'].map(function (f) {
-              return '<input class="i ltr" data-k="comp.' + k + '.' + f + '" placeholder="' + { brand: 'Brand / model', code: 'Code', size: 'Size', qty: 'Qty', notes: 'Notes · ملاحظات' }[f] + '" value="' + esc(c[f]) + '">';
+            '<div class="sbrand">' + itemSelect(k, c) + '</div>' +
+            ['code', 'size', 'qty', 'notes'].map(function (f) {
+              return '<input class="i ltr" data-k="comp.' + k + '.' + f + '" placeholder="' + { code: 'Code', size: 'Size', qty: 'Qty', notes: 'Notes · ملاحظات' }[f] + '" value="' + esc(c[f]) + '"' + (f === 'code' && c.item ? ' readonly' : '') + '>';
             }).join('') + '</div></div>';
         }).join('') + '</fieldset>' +
         '<fieldset><legend>Signature · التوقيع</legend><div class="grid2">' + sinp('Signature (name) · التوقيع (الاسم)', 'signName', d.signName) + sinp('Date · التاريخ', 'signDate', d.signDate, { type: 'date' }) + '</div></fieldset>' +
@@ -1521,7 +1605,23 @@
         if (k === 'clientName' || k === 'fileNo' || k === 'date') st[k] = e.target.value; else setPath(d, k, e.target.value);
         clearTimeout(t); t = setTimeout(drawPv, 60);
       });
-      panel.addEventListener('change', function (e) { if (e.target.type === 'radio') drawPv(); });
+      panel.addEventListener('change', function (e) {
+        if (e.target.classList.contains('sitem')) {
+          var k = e.target.dataset.comp, c = d.comp[k], v = e.target.value, box = e.target.closest('.scomp');
+          var man = $('.sman', box), code = $('[data-k="comp.' + k + '.code"]', box), qty = $('[data-k="comp.' + k + '.qty"]', box);
+          if (v === '__manual') { c.item = ''; man.hidden = false; code.readOnly = false; man.focus(); }
+          else {
+            man.hidden = true;
+            var it = stockBy[v];
+            c.item = v; c.brand = it ? it.name : (v ? c.brand : '');
+            c.code = v; code.value = v; code.readOnly = !!v;
+            if (v && !c.qty) { c.qty = '1'; qty.value = '1'; }
+            if (!v) { c.brand = ''; man.value = ''; }
+          }
+          drawPv();
+        }
+        if (e.target.type === 'radio') drawPv();
+      });
       $('#bk').onclick = function () { location.hash = sp ? '#/spec/' + sp.id : '#/specs'; };
       $('#ssv').onclick = function () {
         var b = this;
@@ -1620,7 +1720,7 @@
     var body = h('<div style="display:grid;gap:12px">' +
       '<label class="f"><span>الاسم</span><input class="i" name="name" value="' + esc(u.name || '') + '"></label>' +
       '<label class="f"><span>اسم المستخدم (إنجليزي)</span><input class="i ltr" name="username" autocapitalize="none" value="' + esc(u.username || '') + '"></label>' +
-      '<label class="f"><span>النوع</span><select class="i" name="role"><option value="staff">موظف</option><option value="org">جهة</option><option value="spec">توصيف</option><option value="admin">أدمن</option></select></label>' +
+      '<label class="f"><span>النوع</span><select class="i" name="role"><option value="staff">موظف</option><option value="org">جهة</option><option value="spec">توصيف</option><option value="stock">مخزن</option><option value="admin">أدمن</option></select></label>' +
       '<label class="f" id="orgF"><span>الجهة</span><select class="i" name="orgId"><option value="">اختار الجهة</option>' +
       S.orgs.map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.name) + '</option>'; }).join('') + '</select></label>' +
       '<label class="f"><span>' + (u.id ? 'باسورد جديد (سيبه فاضي لو مش عايز تغيّره)' : 'الباسورد (6 حروف على الأقل)') + '</span>' +

@@ -77,7 +77,16 @@
     '✎ تعديل الفورم': '✎ Edit form', 'السجل': 'History', 'اتعمل': 'Created', 'اتعدل واتبعت للمراجعة': 'Edited & resubmitted', 'اتعتمد': 'Approved', 'اترفض': 'Rejected',
     'تعديل التوصيف': 'Edit specification', 'توصيف جديد': 'New specification', 'حفظ وإرسال للمراجعة': 'Save & submit for review', 'العميل': 'Client',
     'اختار الحالة': 'Choose the case', '— من غير حالة / اكتب الاسم بإيدك —': '— No case / type the name —', 'التوقيع': 'Signature', 'Signature (الاسم)': 'Signature (name)',
-    'رفض التوصيف': 'Reject specification', '👤 عملها:': '👤 Created by:', 'إعادة نظر في التوصيف': 'Reconsider specification', 'السبب (لازم)': 'Reason (required)',
+    'رفض التوصيف': 'Reject specification', 'المخزن': 'Warehouse', 'مخزن': 'Warehouse', '↻ تحديث': '↻ Refresh',
+    'نفس مخزن أبلكيشن الموظفين: أي إضافة أو صرف هنا بيظهر هناك على طول. اعتماد التوصيف بيصرف الأصناف اللي فيه.': 'The same warehouse as the staff app: anything added or withdrawn here shows up there right away. Approving a specification withdraws the items in it.',
+    'بحث بالاسم أو الكود أو الفئة': 'Search by name, code or category', 'قرب يخلص': 'Running low', 'خلصان': 'Out of stock',
+    'الصنف': 'Item', 'الكود': 'Code', 'الفئة': 'Category', 'الكمية': 'Quantity', 'المكان': 'Location', '+ إضافة': '+ Add', '− صرف': '− Withdraw', 'الحركة': 'History',
+    'إضافة للمخزن': 'Add to warehouse', 'صرف من المخزن': 'Withdraw from warehouse', 'ملاحظة (اتصرف لمين / ليه)': 'Note (for whom / why)', 'ملاحظة (جاي منين)': 'Note (where from)',
+    'اتسجل ✓': 'Saved ✓', 'قفل': 'Close', 'لسه مفيش حركة': 'No movements yet', 'بعد': 'After', 'بواسطة': 'By', 'ملاحظة': 'Note', 'التاريخ': 'Date',
+    'مفيش أصناف بالبحث ده': 'No items match this search', 'المخزن فاضي. الأصناف بتتضاف من أبلكيشن الموظفين': 'The warehouse is empty. Items are added from the staff app',
+    'إضافة': 'Added', 'صرف': 'Withdrawn', 'جرد': 'Stock count', 'صنف جديد': 'New item', 'اتمسح': 'Deleted', 'منتج': 'Product', 'خامة': 'Material', 'قطعة': 'pc',
+    '— اختار من المخزن —': '— Pick from warehouse —', '✎ صنف مش في المخزن (اكتبه بإيدك)': '✎ Not in the warehouse (type it)', '📦 اتصرف من المخزن:': '📦 Withdrawn from warehouse:',
+    'هيتصرف من المخزن · دوس تاني للتأكيد': 'Will withdraw from warehouse · click again to confirm', '👤 عملها:': '👤 Created by:', 'إعادة نظر في التوصيف': 'Reconsider specification', 'السبب (لازم)': 'Reason (required)',
     'اكتب إيه اللي محتاج يتعدل': 'Write what needs to change', 'رفض': 'Reject', 'اكتب السبب': 'Enter the reason', 'اتبعت للمراجعة ✓': 'Submitted for review ✓',
     'مسح التوصيف': 'Delete specification', '✓ معتمد': '✓ Approved', '— ظاهر للأدمن بس': '— visible to admins only',
     ': يشوف صفحة التوصيف بس ويملا فورم توصيف الطرف': ': sees only the Specifications page and fills prosthesis specification forms',
@@ -173,7 +182,7 @@
   function t1(s) { return D[s] || s; }
 
   var P = [
-    [/^(.*) · (أدمن|موظف|جهة)$/, function (m) { return m[1] + ' · ' + t1(m[2]); }],
+    [/^(.*) · (أدمن|موظف|جهة|توصيف|مخزن)$/, function (m) { return m[1] + ' · ' + t1(m[2]); }],
     [/^المدفوع قبل كده للحالة دي: (.+) جنيه$/, function (m) { return 'Previously paid for this case: EGP ' + m[1]; }],
     [/^· الإجمالي حسب آخر إيصال: (.+) · المتبقي:$/, function (m) { return '· total per last receipt: ' + m[1] + ' · remaining:'; }],
     [/^(.+) بيظهر بعد الحفظ$/, function (m) { return t1(m[1]) + ' appears after saving'; }],
@@ -181,6 +190,13 @@
     [/^· (.+)$/, function (m) { return '· ' + tr(m[1]); }],
     [/^اتنقلت لـ (.+)$/, function (m) { return 'Moved to ' + t1(m[1]); }],
     [/^السبب: (.*)$/, function (m) { return 'Reason: ' + m[1]; }],
+    [/^(.*) — متاح ([\d.]+) ?(.*)$/, function (m) { return m[1] + ' — ' + m[2] + ' ' + (m[3] === 'قطعة' ? 'pc' : m[3]) + ' available'; }],
+    [/^الحد الأدنى ([\d.]+)$/, function (m) { return 'Min ' + m[1]; }],
+    [/^· الموجود دلوقتي: (.*)$/, function (m) { return '· In stock now: ' + m[1].replace('قطعة', 'pc'); }],
+    [/^حركة · (.*)$/, function (m) { return 'History · ' + m[1]; }],
+    [/^([\d.]+) قطعة$/, function (m) { return m[1] + ' pc'; }],
+    [/^الكمية اللي في المخزن (.*) بس$/, function (m) { return 'Only ' + m[1] + ' in stock'; }],
+    [/^مينفعش يتعتمد، المخزن مش مكفي: (.*)$/, function (m) { return 'Can’t approve, not enough stock: ' + m[1]; }],
     [/^توصيف الطرف · (.*)$/, function (m) { return 'Prosthesis specification · ' + m[1]; }],
     [/^صيانة (\d+)$/, function (m) { return 'Maintenance ' + m[1]; }],
     [/^استلام: (.*)$/, function (m) { return 'Received: ' + m[1]; }],
@@ -228,10 +244,10 @@
       var v = tr(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v;
     } else if (n.nodeType === 1) {
       if (skip(n)) return;
-      ['placeholder', 'title', 'aria-label'].forEach(function (a) { var v = n.getAttribute(a); if (v && AR.test(v)) n.setAttribute(a, tr(v)); });
+      ['placeholder', 'title', 'aria-label'].forEach(function (a) { var v = n.getAttribute(a); if (v && AR.test(v)) { var t2 = tr(v); if (t2 !== v) n.setAttribute(a, t2); } });
       if (n.tagName === 'INPUT' && (n.type === 'button' || n.type === 'submit') && AR.test(n.value)) n.value = tr(n.value);
       var w = document.createTreeWalker(n, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-      var x; while ((x = w.nextNode())) { if (x.nodeType === 3) doNode(x); else if (x.nodeType === 1) { if (skip(x)) continue; ['placeholder', 'title', 'aria-label'].forEach(function (a) { var v = x.getAttribute(a); if (v && AR.test(v)) x.setAttribute(a, tr(v)); }); } }
+      var x; while ((x = w.nextNode())) { if (x.nodeType === 3) doNode(x); else if (x.nodeType === 1) { if (skip(x)) continue; ['placeholder', 'title', 'aria-label'].forEach(function (a) { var v = x.getAttribute(a); if (v && AR.test(v)) { var t2 = tr(v); if (t2 !== v) x.setAttribute(a, t2); } }); } }
     }
   }
 

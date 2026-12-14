@@ -402,5 +402,15 @@ main.board-wide { max-width: 1600px; }
 .scomp b { font-size: 13px; color: var(--navy); }
 .scgrid { display: grid; grid-template-columns: 2fr 1fr 0.8fr 0.6fr; gap: 6px; }
 .scgrid input:last-child { grid-column: 1 / -1; }
+.sbrand { display: grid; gap: 6px; }
+.sbrand select { direction: rtl; }
+.scgrid input[readonly] { background: var(--bg2, #f1f5fb); color: var(--muted, #5d6f88); }
 
 .sby{color:var(--muted,#5d6f88);margin-top:3px}.sby b{color:var(--ink,#093c71);font-weight:600}
+
+.stock-t td { vertical-align: middle; }
+.sq { display: inline-block; font-weight: 700; padding: 2px 8px; border-radius: 8px; background: #e7f8f4; color: #0b7a62; }
+.sq.low { background: #fff4e0; color: #a35b00; }
+.sq.zero { background: #fde8e8; color: #b42318; }
+.sbanner.stk { background: #eef4ff; border-color: #c7d7f5; color: #093c71; }
+#sq { margin: 10px 0; }
