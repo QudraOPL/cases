@@ -986,6 +986,10 @@
     var v = clone(data);
     v.number = number || '';
     if (type === 'warranty') {
+      var parts = v.multi ? (v.serials || []).filter(function (x) { return String(x.serial || '').trim() || String(x.part || '').trim(); }) : [];
+      v.serialList = parts.length > 1 ? parts : [];
+      v.serialNote = parts.length > 1 ? parts.length + ' قطع — السيريالات موضحة تحت' : '';
+      v.serialOut = parts.length > 1 ? '' : parts.length ? parts[0].serial : v.serial;
       v.periodText = F.periodText(v.months);
       v.validUntil = F.addMonths(v.fittingDate, v.months);
     }
@@ -1269,7 +1273,8 @@
     } else if (st.type === 'warranty') {
       html +=
         inp('اسم العميل', 'name', d.name, { ro: ro }) +
-        '<div class="grid2">' + inp('نوع الطرف', 'type', d.type, { ro: ro }) + inp('رقم الطرف / الكود', 'serial', d.serial, { ltr: 1, ro: ro }) + '</div>' +
+        '<div class="grid2">' + inp('نوع الطرف', 'type', d.type, { ro: ro }) + '<div id="wsn1"' + (d.multi ? ' hidden' : '') + '>' + inp('رقم الطرف / الكود', 'serial', d.serial, { ltr: 1, ro: ro }) + '</div></div>' +
+        '<fieldset class="wser"><legend>السيريالات</legend>' + cbx('أكتر من قطعة / أكتر من سيريال', 'multi', d.multi, ro) + '<div id="wsl"></div></fieldset>' +
         '<div class="grid2">' + inp('تاريخ التركيب', 'fittingDate', d.fittingDate, { type: 'date', ro: ro }) +
         '<label class="f"><span>مدة الضمان</span><select class="i" data-k="months"' + (ro ? ' disabled' : '') + '>' + [3, 6, 12, 18, 24, 36].map(function (m) {
           return '<option value="' + m + '"' + (Number(d.months) === m ? ' selected' : '') + '>' + F.periodText(m) + '</option>';
@@ -1300,12 +1305,35 @@
         inp('اسم المستلم', 'receivedBy', d.receivedBy, { ro: ro });
     }
     var wrap = h('<div style="display:grid;gap:14px">' + html + '</div>');
+    if (st.type === 'warranty') warrantySerials(wrap, d, ro);
     if (st.type === 'receipt') {
       // when auto is on, keep the "remaining" box in sync
       var rem = $('[data-k=remaining]', wrap);
       rem.setAttribute('data-out', 'remaining');
     }
     return wrap;
+  }
+
+  // Warranty card: one serial, or a list of parts each with its own serial
+  function warrantySerials(wrap, d, ro) {
+    var box = $('#wsl', wrap), one = $('#wsn1', wrap), multi = $('[data-k=multi]', wrap);
+    function poke() { multi.dispatchEvent(new Event('change', { bubbles: true })); } // redraws the preview
+    function draw() {
+      one.hidden = !!d.multi;
+      if (!d.multi) { box.innerHTML = ''; return; }
+      if (!d.serials || !d.serials.length) d.serials = [{ part: d.type || '', serial: d.serial || '' }, { part: '', serial: '' }];
+      box.innerHTML = '<div class="ser-t"><span class="h">القطعة</span><span class="h">السيريال / الكود</span><span></span>' + d.serials.map(function (x, i) {
+        return '<input class="i" data-k="serials.' + i + '.part" placeholder="مثلاً: القدم" value="' + esc(x.part) + '"' + (ro ? ' readonly' : '') + '>' +
+          '<input class="i ltr" data-k="serials.' + i + '.serial" value="' + esc(x.serial) + '"' + (ro ? ' readonly' : '') + '>' +
+          (ro || d.serials.length < 2 ? '<span></span>' : '<button type="button" class="btn sm ghost" data-rm="' + i + '" title="شيل">✕</button>');
+      }).join('') + '</div>' +
+        (ro || d.serials.length >= 9 ? '' : '<button type="button" class="btn sm" id="wadd">+ قطعة تانية</button>') +
+        '<p class="muted small">السيريالات بتتطبع في المساحة الفاضية تحت رقم الكارت، وخانة «رقم الطرف» بيتكتب فيها عدد القطع.</p>';
+      $$('[data-rm]', box).forEach(function (b) { b.onclick = function () { d.serials.splice(Number(b.dataset.rm), 1); draw(); poke(); }; });
+      var add = $('#wadd', box); if (add) add.onclick = function () { d.serials.push({ part: '', serial: '' }); draw(); poke(); $$('[data-k$=".part"]', box).pop().focus(); };
+    }
+    multi.addEventListener('change', function (e) { if (e.isTrusted) draw(); });
+    draw();
   }
 
   /* ======================= print & PDF ======================= */

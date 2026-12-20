@@ -108,7 +108,9 @@
           items: [
             { k: 'name', r: [54.5, 134.8, 541, 152.8], size: 12, bold: true },
             { k: 'type', r: [312.5, 182.8, 541, 200.8] },
-            { k: 'serial', r: [54.5, 182.8, 283, 200.8], dir: 'ltr', align: 'right' },
+            { k: 'serialOut', r: [54.5, 182.8, 283, 200.8], dir: 'ltr', align: 'right' },
+            { k: 'serialNote', r: [54.5, 182.8, 283, 200.8], size: 9.5 },
+            { k: 'serialList', list: true, r: [54.5, 300.5, 541, 333] },
             { k: 'fittingDate', r: [312.5, 230.8, 541, 248.8], fmt: 'date' },
             { k: 'periodText', r: [54.5, 230.8, 283, 248.8] },
             { k: 'validUntil', r: [312.5, 278.8, 541, 296.8], fmt: 'date', bold: true },
@@ -239,6 +241,30 @@
       box.style.top = (it.r[1] * s) + 'px';
       box.style.width = ((it.r[2] - it.r[0]) * s) + 'px';
       box.style.height = ((it.r[3] - it.r[1]) * s) + 'px';
+      if (it.list) { // several parts, each with its serial: a small grid in the card's free space
+        if (!v || !v.length) return;
+        var cols = v.length > 6 ? 3 : 2, rows = Math.ceil(v.length / cols);
+        box.className = 'fval flist';
+        box.style.display = 'grid';
+        box.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
+        box.style.gridAutoFlow = 'column';
+        box.style.gridTemplateRows = 'repeat(' + rows + ', auto)';
+        box.style.alignContent = 'center';
+        box.style.columnGap = ((cols === 2 ? 29.5 : 14) * s) + 'px';
+        box.style.rowGap = (1.5 * s) + 'px';
+        box.style.fontSize = ((rows > 3 ? 7 : 8.5) * s) + 'px';
+        box.style.lineHeight = '1.25';
+        v.forEach(function (x, i) {
+          var cell = el('div', 'flist-i');
+          cell.style.whiteSpace = 'nowrap'; cell.style.overflow = 'hidden'; cell.style.textOverflow = 'ellipsis';
+          var b = el('b', null, (x.part || ('قطعة ' + (i + 1))) + ': ');
+          b.style.fontWeight = '600';
+          var sn = el('span', null, x.serial || '—'); sn.dir = 'ltr'; sn.style.display = 'inline';
+          cell.appendChild(b); cell.appendChild(sn); box.appendChild(cell);
+        });
+        root.appendChild(box);
+        return;
+      }
       if (it.check) {
         var on = it.eq !== undefined ? v === it.eq : !!v;
         if (!on) return;

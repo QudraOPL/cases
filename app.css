@@ -414,3 +414,7 @@ main.board-wide { max-width: 1600px; }
 .sq.zero { background: #fde8e8; color: #b42318; }
 .sbanner.stk { background: #eef4ff; border-color: #c7d7f5; color: #093c71; }
 #sq { margin: 10px 0; }
+
+.wser .ser-t { display: grid; grid-template-columns: 1fr 1.2fr auto; gap: 6px; margin: 10px 0 8px; align-items: center; }
+.wser .ser-t .h { font-size: 12px; color: var(--muted, #5d6f88); }
+.wser p { margin: 8px 0 0; }
