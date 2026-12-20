@@ -117,7 +117,7 @@
             { k: 'number', r: [54.5, 278.8, 283, 296.8], dir: 'ltr', align: 'right' }
           ]
         },
-        { bg: 'assets/warranty-back2.png', w: 595.92, h: 419.04, items: [] }
+        { bg: 'assets/warranty-back3.png', w: 595.92, h: 419.04, items: [] }
       ]
     },
 
