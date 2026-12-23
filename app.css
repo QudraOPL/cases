@@ -418,3 +418,6 @@ main.board-wide { max-width: 1600px; }
 .wser .ser-t { display: grid; grid-template-columns: 1fr 1.2fr auto; gap: 6px; margin: 10px 0 8px; align-items: center; }
 .wser .ser-t .h { font-size: 12px; color: var(--muted, #5d6f88); }
 .wser p { margin: 8px 0 0; }
+
+.dlall-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0 4px; }
+.dlall-bar:empty { display: none; }

@@ -579,7 +579,8 @@
     body.innerHTML = (isStaff() ?
       '<label class="dropzone" id="dz"><input type="file" id="fi" multiple accept="image/*,video/*,application/pdf" hidden>' +
       '<div style="font-size:28px">⬆️</div><b>ارفع صور أو فيديوهات</b><div class="small">اسحب الملفات هنا أو دوس للاختيار — من الموبايل تقدر تصور على طول</div></label>' : '') +
-      '<div class="uploads" id="ups"></div><div id="mg"></div>';
+      '<div class="uploads" id="ups"></div><div class="dlall-bar" id="dab"></div><div id="mg"></div>';
+    drawDlAll();
     if (isStaff()) {
       var dz = $('#dz');
       $('#fi').onchange = function () { queueUploads(Array.prototype.slice.call(this.files)); this.value = ''; };
@@ -589,6 +590,70 @@
     }
     uploading.filter(function (u) { return u.caseId === d.case.id && !u.maintId; }).forEach(function (u) { $('#ups').appendChild(u.el); });
     drawMediaGrid();
+  }
+
+  /* ---------- download all photos & videos of this case as one ZIP ---------- */
+  function dlAllList() { return caseMedia().filter(function (m) { return /^(image|video)\//.test(m.mime); }); }
+  var dlAllBusy = null; // case id being zipped
+  function drawDlAll() {
+    var bar = $('#dab'); if (!bar || !S.cur) return;
+    var list = dlAllList();
+    if (!list.length) { bar.innerHTML = ''; return; }
+    if (dlAllBusy === S.cur.case.id) return; // keep the progress already showing
+    var size = list.reduce(function (a, m) { return a + (Number(m.size) || 0); }, 0);
+    bar.innerHTML = '<button class="btn" id="dla">⬇ تحميل كل الصور والفيديوهات</button><span class="muted small">' + list.length + (list.length > 2 && list.length < 11 ? ' ملفات' : ' ملف') + (size ? ' · ' + fmtSize(size) : '') + ' — بينزلوا في ملف ZIP واحد</span>';
+    $('#dla').onclick = downloadAllMedia;
+  }
+  function loadJSZip() {
+    if (window.JSZip) return Promise.resolve(window.JSZip);
+    return new Promise(function (res, rej) {
+      var sc = document.createElement('script');
+      sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+      sc.onload = function () { res(window.JSZip); };
+      sc.onerror = function () { rej(new Error('مقدرتش أحمّل أداة الضغط، اتأكد من النت وجرب تاني')); };
+      document.head.appendChild(sc);
+    });
+  }
+  function downloadAllMedia() {
+    var c = S.cur.case, list = dlAllList(), btn = $('#dla');
+    if (!list.length || dlAllBusy) return;
+    dlAllBusy = c.id; btn.disabled = true;
+    var total = list.reduce(function (a, m) { return a + (Number(m.size) || 0); }, 0) || 1, doneBytes = 0, done = 0, used = {};
+    function show(cur) {
+      var b = $('#dla'); if (!b || dlAllBusy !== c.id) return;
+      b.textContent = '⬇ بيتحمّل ' + done + '/' + list.length + ' · ' + Math.min(99, Math.round((doneBytes + cur) / total * 100)) + '%';
+    }
+    function uniq(name) {
+      var n = String(name || 'file').replace(/[\\/:*?"<>|]/g, '_'), k = n, i = 1;
+      while (used[k]) { var dot = n.lastIndexOf('.'); k = dot > 0 ? n.slice(0, dot) + ' (' + (++i) + ')' + n.slice(dot) : n + ' (' + (++i) + ')'; }
+      used[k] = 1; return k;
+    }
+    show(0);
+    loadJSZip().then(function (JSZip) {
+      var zip = new JSZip(), q = list.slice();
+      function worker() {
+        var m = q.shift(); if (!m) return Promise.resolve();
+        var sz = Number(m.size) || 0;
+        return downloadDriveFile(m.fileId, function (p) { show(p * sz); }).then(function (blob) {
+          zip.file(uniq(m.name), blob, { binary: true, date: m.at ? new Date(m.at) : new Date() });
+          delete S.blobs[m.fileId]; // the zip holds it now; don't keep a second copy in memory
+          done++; doneBytes += sz; show(0);
+          return worker();
+        });
+      }
+      return Promise.all([worker(), worker()]).then(function () {
+        var b = $('#dla'); if (b && dlAllBusy === c.id) b.textContent = '⬇ بيجهّز الملف…';
+        return zip.generateAsync({ type: 'blob', compression: 'STORE' });
+      });
+    }).then(function (blob) {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (c.fileNo ? c.fileNo + ' - ' : '') + c.name + ' - صور وفيديوهات.zip';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+      toast('اتحمّل ✓');
+    }).catch(function (e) { toast(e.message || 'حصلت مشكلة في التحميل', true); })
+      .then(function () { dlAllBusy = null; drawDlAll(); });
   }
 
   // Case photos/videos (maintenance photos live in their own tab)
@@ -707,6 +772,7 @@
   }
 
   function drawMediaGrid() {
+    drawDlAll();
     var mg = $('#mg');
     if (mg) {
       var media = caseMedia();
