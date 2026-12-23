@@ -1101,7 +1101,8 @@
   }
 
   function drawEditor(st) {
-    var cd = S.cur, form = F.FORMS[st.type], ro = !isStaff();
+    // A saved form opens locked; staff press «✎ تعديل» to change it (e.g. fix a wrong amount on a receipt)
+    var cd = S.cur, form = F.FORMS[st.type], canEdit = isStaff(), locked = !!st.id && !st.editing, ro = !canEdit || locked;
     var main = $('#main');
     main.innerHTML =
       '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button>' +
@@ -1109,11 +1110,14 @@
       '<div class="fno">' + esc(cd.case.name) + ' · <span class="ltr">' + esc(cd.case.fileNo) + '</span>' +
       (isStaff() && cd.case.orgId && st.id ? ' ' + visChip(st.orgVisible !== false) : '') + '</div></div>' +
       '<div class="actions-bar">' +
-      (ro ? '' : '<button class="btn" id="sv">حفظ</button><button class="btn primary" id="svp">' + (st.id ? 'حفظ وطباعة' : 'حفظ وطباعة') + '</button>') +
-      (st.id ? (ro ? '<button class="btn primary" id="pr">طباعة</button>' : '') + '<button class="btn" id="pdf">تحميل PDF</button>' : '') +
-      (st.id && !ro ? '<button class="btn wa" id="wa">' + WA_ICON + ' واتساب</button>' : '') +
+      (canEdit && locked ? '<button class="btn primary" id="ed">✎ تعديل</button>' : '') +
+      (ro ? '' : '<button class="btn" id="sv">حفظ</button><button class="btn primary" id="svp">حفظ وطباعة</button>') +
+      (st.id && !ro ? '<button class="btn" id="cx">إلغاء التعديل</button>' : '') +
+      (st.id ? (ro ? '<button class="btn' + (canEdit ? '' : ' primary') + '" id="pr">طباعة</button>' : '') + '<button class="btn" id="pdf">تحميل PDF</button>' : '') +
+      (st.id && canEdit ? '<button class="btn wa" id="wa">' + WA_ICON + ' واتساب</button>' : '') +
       (st.id && isAdmin() ? '<button class="btn danger" id="dd">مسح</button>' : '') +
       '</div></div>' +
+      (st.id && canEdit ? '<div class="sbanner ' + (locked ? 'lock' : 'edit') + '">' + (locked ? '🔒 النموذج محفوظ. علشان تغيّر فيه دوس «✎ تعديل».' : '✎ إنت بتعدّل النموذج دلوقتي. التغييرات مش بتتحفظ غير لما تدوس «حفظ».') + '</div>' : '') +
       '<div class="editor"><div class="card panel" id="fp"></div><div class="preview"><div class="preview-box" id="pv"></div>' +
       (st.id ? '' : '<p class="muted small" style="text-align:center">' + (st.type === 'receipt' ? 'رقم الإيصال' : st.type === 'warranty' ? 'رقم الكارت' : 'رقم الملف') + ' بيظهر بعد الحفظ</p>') + '</div></div>';
 
@@ -1125,6 +1129,8 @@
     function values() { return compute(st.type, st.data, st.number || nextDocNumber(cd, st.type), cd, st.id); }
     function refresh() {
       var v = values();
+      var pe = $('[data-k=paidEdit]', panel);
+      if (pe) { var multi = paidLine(st.data.lines || []) < 0; pe.readOnly = multi; pe.title = multi ? 'المدفوع ده مجموع أكتر من مبلغ أو عملة، عدّل المبالغ في الجدول فوق' : ''; }
       $$('[data-out]', panel).forEach(function (o) {
         var k = o.dataset.out, val = k.indexOf('.') >= 0 ? getPath(v, k) : v[k];
         if (o.dataset.fmt === 'date') val = F.fmtDate(val);
@@ -1144,6 +1150,15 @@
       var t = e.target, k = t.dataset.k; if (!k) return;
       var val = t.type === 'checkbox' ? t.checked : t.type === 'radio' ? t.value : t.value;
       if (t.type === 'radio' && !t.checked) return;
+      if (k === 'paidEdit') { // typing the paid amount writes it into the (single, EGP) amount line
+        var L = st.data.lines || (st.data.lines = blankLines()), ix = paidLine(L);
+        if (ix < 0) return;
+        L[ix].amount = val; L[ix].currency = 'EGP'; L[ix].rate = '';
+        var li = $('[data-k="lines.' + ix + '.amount"]', panel); if (li) li.value = val;
+        var lc = $('[data-k="lines.' + ix + '.currency"]', panel); if (lc) lc.value = 'EGP';
+        clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 60);
+        return;
+      }
       setPath(st.data, k, val);
       if (k === 'remaining') { st.data.autoRemaining = false; var ar = $('[data-k=autoRemaining]', panel); if (ar) ar.checked = false; }
       if (k === 'autoRemaining' && val) { /* recalculated in compute */ }
@@ -1182,7 +1197,9 @@
         return v;
       });
     }
-    function afterSave() { drawEditor(st); }
+    function afterSave() { st.editing = false; drawEditor(st); }
+    if ($('#ed')) $('#ed').onclick = function () { st.backup = JSON.parse(JSON.stringify(st.data)); st.editing = true; drawEditor(st); };
+    if ($('#cx')) $('#cx').onclick = function () { if (st.backup) st.data = st.backup; st.backup = null; st.editing = false; drawEditor(st); };
 
     if (!ro) {
       $('#sv').onclick = function () {
@@ -1313,6 +1330,16 @@
   function cbx(label, k, on, ro) {
     return '<label class="chk"><input type="checkbox" data-k="' + k + '"' + (on ? ' checked' : '') + (ro ? ' disabled' : '') + '>' + label + '</label>';
   }
+  // Which money line "paid" can be typed into: the only filled line if it's in EGP (or the first line if all are empty); -1 if several lines/currencies
+  function paidLine(L) {
+    var filled = [];
+    L.forEach(function (l, i) { if (l && l.amount !== '' && l.amount != null) filled.push(i); });
+    if (!filled.length) return L.length ? 0 : -1;
+    if (filled.length > 1) return -1;
+    var l = L[filled[0]];
+    return !l.currency || l.currency === 'EGP' ? filled[0] : -1;
+  }
+
   function out(label, k, fmt) {
     return '<label class="f"><span>' + label + '</span><input class="i" data-out="' + k + '"' + (fmt ? ' data-fmt="' + fmt + '"' : '') + ' readonly tabindex="-1"></label>';
   }
@@ -1363,7 +1390,7 @@
             '<input class="i ltr rate" type="number" inputmode="decimal" data-k="lines.' + i + '.rate" placeholder="—" value="' + esc(l.rate) + '"' + (ro ? ' readonly' : '') + '>' +
             '<input class="i ltr" data-out="lines.' + i + '.eqText" readonly tabindex="-1">';
         }).join('') + '</div><div class="muted small">لو الدفع بعملة غير الجنيه، اختار العملة واكتب سعر الصرف، والمعادل بالجنيه بيتحسب لوحده.</div></fieldset>' +
-        '<div class="grid3">' + inp('الإجمالي', 'total', d.total, { type: 'number', mode: 'decimal', ro: ro }) + out('المدفوع (بالجنيه)', 'paid', 'money') +
+        '<div class="grid3">' + inp('الإجمالي', 'total', d.total, { type: 'number', mode: 'decimal', ro: ro }) + (ro ? out('المدفوع (بالجنيه)', 'paid', 'money') : '<label class="f"><span>المدفوع (بالجنيه)</span><input class="i ltr" type="number" inputmode="decimal" data-k="paidEdit" data-out="paid"></label>') +
         inp('المتبقي', 'remaining', d.remaining, { type: 'number', mode: 'decimal', ro: ro }) + '</div>' +
         (ro ? '' : '<div>' + cbx('احسب المتبقي أوتوماتيك', 'autoRemaining', d.autoRemaining !== false, ro) +
           '<div class="muted small">المدفوع قبل كده للحالة دي: ' + F.fmtMoney(previousPaid(S.cur, st.id)) + ' جنيه</div></div>') +

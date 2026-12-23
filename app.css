@@ -421,3 +421,6 @@ main.board-wide { max-width: 1600px; }
 
 .dlall-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0 4px; }
 .dlall-bar:empty { display: none; }
+
+.sbanner.edit { background: #fff8e6; border-color: #f3d58a; color: #7a5200; }
+.sbanner.lock { background: #eef4ff; border-color: #c7d7f5; color: #093c71; }
