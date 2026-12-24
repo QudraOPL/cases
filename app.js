@@ -51,6 +51,8 @@
   function chip(s) { return '<span class="chip s' + statusIdx(s) + '">' + esc(s) + '</span>'; }
   function isStaff() { return S.user && (S.user.role === 'admin' || S.user.role === 'staff'); }
   function isAdmin() { return S.user && S.user.role === 'admin'; }
+  // per-user permissions (edit / media / del); admins have all of them
+  function can(p) { return !!S.user && (S.user.role === 'admin' || (S.user.role === 'staff' && (S.user.perms || ['edit', 'media']).indexOf(p) >= 0)); }
   function orgName(id) { var o = S.orgs.filter(function (x) { return x.id === id; })[0]; return o ? o.name : ''; }
   function getPath(o, p) { return p.split('.').reduce(function (a, k) { return a == null ? undefined : a[k]; }, o); }
   function setPath(o, p, v) {
@@ -262,14 +264,14 @@
     main.classList.add('board-wide');
     main.innerHTML =
       '<div class="row"><h1>الحالات</h1><span class="spacer"></span>' +
-      (isStaff() ? '<button class="btn primary" id="newCase">+ حالة جديدة</button>' : '') + '</div>' +
+      (can('edit') ? '<button class="btn primary" id="newCase">+ حالة جديدة</button>' : '') + '</div>' +
       '<div class="toolbar">' +
       '<input class="i search" id="q" placeholder="بحث بالاسم أو التليفون أو رقم الملف أو الرقم القومي" value="' + esc(listState.q) + '">' +
       (isStaff() ? '<select class="i" id="fo"><option value="">كل الجهات</option><option value="-">بدون جهة</option>' +
         S.orgs.map(function (o) { return '<option value="' + esc(o.id) + '"' + (listState.org === o.id ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('') + '</select>' : '') +
       '</div><div class="stats" id="stats"></div><div id="list" style="margin-top:14px"><div class="spinner"></div></div>';
     if (isStaff()) {
-      $('#newCase').onclick = function () { caseModal(null); };
+      if ($('#newCase')) $('#newCase').onclick = function () { caseModal(null); };
       $('#fo').value = listState.org;
       $('#fo').onchange = function () { listState.org = this.value; drawList(); };
     }
@@ -294,7 +296,7 @@
     });
     // Board: one column per status. A case sits in the column of its current status, so updating
     // the status moves it. Staff can also drag a card to another column on a computer.
-    $('#stats').innerHTML = isStaff() ? '<span class="muted small board-hint">اسحب أي حالة لعمود تاني علشان تغيّر مرحلتها</span>' : '';
+    $('#stats').innerHTML = can('edit') ? '<span class="muted small board-hint">اسحب أي حالة لعمود تاني علشان تغيّر مرحلتها</span>' : '';
     if (!S.cases.length) { $('#list').innerHTML = '<div class="empty">لسه مفيش حالات متسجلة</div>'; return; }
     if (!base.length) { $('#list').innerHTML = '<div class="empty">مفيش حالات بالبحث ده</div>'; return; }
     var byS = {};
@@ -305,7 +307,7 @@
       var list = byS[st].slice().sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
       return '<div class="bcol" data-s="' + esc(st) + '"><div class="bcolh">' + chip(st) + '<b>' + list.length + '</b></div><div class="bcolb">' +
         (list.length ? list.map(function (c) {
-          return '<div class="case-card bcard" data-id="' + esc(c.id) + '"' + (isStaff() ? ' draggable="true"' : '') + '>' +
+          return '<div class="case-card bcard" data-id="' + esc(c.id) + '"' + (can('edit') ? ' draggable="true"' : '') + '>' +
             '<div class="top">' + folderSvg() + '<div style="flex:1;min-width:0"><div class="nm">' + esc(c.name) + '</div><div class="fno">' + esc(c.fileNo) + '</div></div></div>' +
             '<div class="meta">' + (c.orgName ? '<span class="chip org">' + esc(c.orgName) + '</span>' : '') +
             (c.prosthesisType ? '<span>' + esc(c.prosthesisType) + '</span>' : '') + '</div>' +
@@ -314,7 +316,7 @@
         }).join('') : '<div class="bempty">—</div>') + '</div></div>';
     }).join('') + '</div>';
     $$('.case-card').forEach(function (el) { el.onclick = function () { location.hash = '#/case/' + el.dataset.id; }; });
-    if (isStaff()) bindBoardDrag();
+    if (can('edit')) bindBoardDrag();
   }
 
   function bindBoardDrag() {
@@ -411,11 +413,11 @@
       '<button class="back" onclick="location.hash=\'#/cases\'" title="رجوع">→</button>' + folderSvg() +
       '<div class="t"><h1>' + esc(c.name) + '</h1><div class="fno"><span class="ltr">' + esc(c.fileNo) + '</span>' +
       (c.orgName ? ' · ' + esc(c.orgName) : '') + '</div></div>' + chip(c.status) +
-      (isStaff() ? '<button class="btn sm" id="editCase">تعديل البيانات</button>' : '') +
-      (isAdmin() ? '<button class="btn sm danger" id="delCase">مسح</button>' : '') + '</div>' +
+      (can('edit') ? '<button class="btn sm" id="editCase">تعديل البيانات</button>' : '') +
+      (can('del') ? '<button class="btn sm danger" id="delCase">مسح</button>' : '') + '</div>' +
       '<div class="tabs" id="tabs"></div><div id="tabBody"></div></div>';
-    if (isStaff()) $('#editCase').onclick = function () { caseModal(c); };
-    if (isAdmin()) $('#delCase').onclick = function () {
+    if (can('edit')) $('#editCase').onclick = function () { caseModal(c); };
+    if (can('del')) $('#delCase').onclick = function () {
       openModal('مسح الحالة', '<p>هتتمسح الحالة <b>' + esc(c.name) + '</b> وكل بياناتها. ' + TRASH_NOTE() + ' متأكد؟</p>', [
         { label: 'أيوه امسح', cls: 'primary', onClick: function () { return api('deleteCase', { id: c.id }).then(function () { S.cases = null; S.cur = null; toast('اتمسحت'); location.hash = '#/cases'; }); } },
         { label: 'لأ' }
@@ -427,6 +429,7 @@
   function drawTabs(tab) {
     var d = S.cur;
     var tabs = [['status', 'الحالة والبيانات', null], ['media', 'الصور والفيديوهات', caseMedia().length], ['docs', 'النماذج', d.docs.length], ['maint', 'الصيانة', (d.maint || []).length]];
+    if (S.user.role === 'staff' && !can('edit')) { tabs = tabs.filter(function (t) { return t[0] !== 'docs'; }); if (tab === 'docs') tab = 'status'; } // no forms without "edit"
     $('#tabs').innerHTML = tabs.map(function (t) {
       return '<button data-t="' + t[0] + '" class="' + (t[0] === tab ? 'on' : '') + '">' + t[1] + (t[2] != null ? '<span class="n">' + t[2] + '</span>' : '') + '</button>';
     }).join('');
@@ -491,7 +494,7 @@
     var v = visitsOf(c);
     var card = h('<div class="card" style="margin-bottom:16px"><h2>البروفات والمتابعات</h2><div class="grid2 vgrid"></div></div>');
     var grid = $('.vgrid', card);
-    if (!isStaff()) {
+    if (!can('edit')) {
       VISIT_KINDS.forEach(function (k) {
         var missed = v[k[0]].filter(function (x) { return x.status === 'missed'; }).length;
         grid.appendChild(h('<div><div class="vhead">' + k[1] + ' <span class="chip">' + v[k[0]].length + '</span>' +
@@ -552,7 +555,7 @@
       '<div class="card" style="margin-bottom:16px"><div class="status-track">' + S.statuses.map(function (s, i) {
         return '<div class="st ' + (i < ci ? 'done' : i === ci ? 'cur' : '') + '"><span class="dot"></span>' + esc(s) + '</div>';
       }).join('') + '</div>' +
-      (isStaff() ? '<div class="row"><select class="i" id="ns" style="width:auto">' + S.statuses.map(function (s) {
+      (can('edit') ? '<div class="row"><select class="i" id="ns" style="width:auto">' + S.statuses.map(function (s) {
         return '<option value="' + esc(s) + '"' + (s === c.status ? ' selected' : '') + '>' + esc(s) + '</option>';
       }).join('') + '</select><input class="i" id="nn" placeholder="ملاحظة (اختياري)" style="flex:1;min-width:180px"><button class="btn primary" id="ss">تحديث الحالة</button></div>' : '') +
       '</div><div id="vcard"></div><div class="two-col"><div class="card"><h2>بيانات العميل</h2><div class="grid2">' + info.map(function (r) {
@@ -562,7 +565,7 @@
         return '<li>' + chip(l.status) + '<div style="flex:1">' + (l.note ? esc(l.note) : '') + '<div class="when">' + esc(fmtDT(l.at)) + (l.by ? ' · ' + esc(l.by) : '') + '</div></div></li>';
       }).join('') + '</ul></div></div>';
     $('#vcard').appendChild(visitsCard(c));
-    if (isStaff()) $('#ss').onclick = function () {
+    if (can('edit')) $('#ss').onclick = function () {
       var btn = this; btn.disabled = true;
       api('setStatus', { id: c.id, status: $('#ns').value, note: $('#nn').value }).then(function (nd) {
         S.cur = nd; S.caseCache[nd.case.id] = nd; S.cases = null; toast('اتحدثت الحالة'); drawCase('status');
@@ -576,14 +579,14 @@
 
   function drawMedia(body) {
     var d = S.cur;
-    body.innerHTML = (isStaff() ?
+    body.innerHTML = (can('media') ?
       '<label class="dropzone" id="dz"><input type="file" id="fi" multiple accept="image/*,video/*,application/pdf" hidden>' +
       '<div style="font-size:28px">⬆️</div><b>ارفع صور أو فيديوهات</b><div class="small">اسحب الملفات هنا أو دوس للاختيار — من الموبايل تقدر تصور على طول</div></label>' : '') +
-      (isStaff() && d.case.orgId ? '<label class="chk newvis"><input type="checkbox" id="nvis"' + (S.newMediaHidden ? '' : ' checked') + '> الملفات الجديدة اللي هترفعها تظهر للجهة (' + esc(d.case.orgName || orgName(d.case.orgId)) + ')</label>' : '') +
+      (can('media') && d.case.orgId ? '<label class="chk newvis"><input type="checkbox" id="nvis"' + (S.newMediaHidden ? '' : ' checked') + '> الملفات الجديدة اللي هترفعها تظهر للجهة (' + esc(d.case.orgName || orgName(d.case.orgId)) + ')</label>' : '') +
       '<div class="uploads" id="ups"></div><div class="dlall-bar" id="dab"></div><div id="mg"></div>';
     if ($('#nvis')) $('#nvis').onchange = function () { S.newMediaHidden = !this.checked; };
     drawDlAll();
-    if (isStaff()) {
+    if (can('media')) {
       var dz = $('#dz');
       $('#fi').onchange = function () { queueUploads(Array.prototype.slice.call(this.files)); this.value = ''; };
       ['dragenter', 'dragover'].forEach(function (ev) { dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.add('over'); }); });
@@ -674,7 +677,7 @@
   function maintMedia(mid, stage) { return ((S.cur && S.cur.media) || []).filter(function (m) { return m.maintId === mid && (m.stage || 'in') === stage; }); }
 
   // Photos/videos: staff choose which ones the case's organization sees
-  function orgVisCtl() { return isStaff() && S.cur && S.cur.case.orgId; }
+  function orgVisCtl() { return can('media') && S.cur && S.cur.case.orgId; }
   function setMediaVis(ids, vis) {
     return api('setMediaVisible', { ids: ids, visible: vis }).then(function () {
       S.cur.media.forEach(function (m) { if (ids.indexOf(m.id) >= 0) m.orgVisible = vis; });
@@ -719,10 +722,10 @@
 
   function drawMaint(body) {
     var d = S.cur, list = d.maint || [];
-    body.innerHTML = (isStaff() ? '<div class="maint-top"><button class="btn primary" id="newMaint">+ استلام طرف للصيانة</button>' +
+    body.innerHTML = (can('edit') ? '<div class="maint-top"><button class="btn primary" id="newMaint">+ استلام طرف للصيانة</button>' +
       '<p class="muted small">صوّر الطرف من كل الجهات وقت ما تستلمه، قبل أي شغل عليه. كل صورة بتتسجل بتاريخها ووقتها واسم اللي رفعها، فوقت التسليم يبقى واضح الطرف كان جاي إزاي.</p></div>' : '') +
       (list.length ? list.map(maintCard).join('') : '<div class="empty">لسه مفيش صيانة متسجلة للحالة دي</div>');
-    if (isStaff()) $('#newMaint').onclick = function () { maintModal({}); };
+    if (can('edit')) $('#newMaint').onclick = function () { maintModal({}); };
     list.forEach(function (m) {
       var card = $('.maint[data-id="' + m.id + '"]', body);
       if (isStaff()) {
@@ -759,7 +762,7 @@
     var inN = maintMedia(m.id, 'in').length;
     function stage(st, title, hint) {
       return '<div class="mstage"><div class="msh"><b>' + title + '</b><span class="n mcount" data-mid="' + esc(m.id) + '" data-stage="' + st + '">0</span>' +
-        (isStaff() ? '<label class="btn sm"><input type="file" multiple accept="image/*,video/*" data-stage="' + st + '" hidden>📷 صوّر / ارفع</label>' : '') + '</div>' +
+        (can('media') ? '<label class="btn sm"><input type="file" multiple accept="image/*,video/*" data-stage="' + st + '" hidden>📷 صوّر / ارفع</label>' : '') + '</div>' +
         (hint ? '<div class="muted small">' + hint + '</div>' : '') +
         '<div class="uploads mups" data-mid="' + esc(m.id) + '" data-stage="' + st + '"></div><div class="mgal" data-mid="' + esc(m.id) + '" data-stage="' + st + '"></div></div>';
     }
@@ -773,10 +776,10 @@
       '<div><span class="lbl">حالة الطرف وقت الاستلام</span><p>' + (esc(m.condition) || '<span class="muted">—</span>') + '</p></div></div>' +
       stage('in', 'صور الطرف وقت الاستلام', 'من كل الجهات، وأي خدش أو كسر أو جزء ناقص من قريب') +
       stage('out', 'صور الطرف وقت التسليم', '') +
-      ((isStaff() || isAdmin()) ? '<div class="row mact">' +
-        (isStaff() && next ? '<button class="btn sm primary m-st" data-st="' + next + '">' + (next === MAINT_ST[1] ? 'جاهز للتسليم' : 'اتسلم للعميل') + '</button>' : '') +
-        (isStaff() ? '<button class="btn sm m-edit">تعديل</button>' : '') +
-        (isAdmin() ? '<button class="btn sm danger m-del">مسح</button>' : '') + '</div>' : '') +
+      ((can('edit') || can('del')) ? '<div class="row mact">' +
+        (can('edit') && next ? '<button class="btn sm primary m-st" data-st="' + next + '">' + (next === MAINT_ST[1] ? 'جاهز للتسليم' : 'اتسلم للعميل') + '</button>' : '') +
+        (can('edit') ? '<button class="btn sm m-edit">تعديل</button>' : '') +
+        (can('del') ? '<button class="btn sm danger m-del">مسح</button>' : '') + '</div>' : '') +
       '</div>';
   }
 
@@ -972,9 +975,9 @@
     var idx = Math.max(0, list.indexOf(m)), token = 0;
     var v = h('<div class="viewer"><div class="vbar"><span class="nm"></span><span class="vpos" dir="ltr"></span>' +
       '<a class="dl hidden">تحميل</a>' +
-      (isAdmin() ? '<button class="ren">✎ تغيير الاسم</button>' : '') +
+      (can('media') ? '<button class="ren">✎ تغيير الاسم</button>' : '') +
       (orgVisCtl() ? '<button class="vis"></button>' : '') +
-      (isAdmin() ? '<button class="del">مسح</button>' : '') + '<button class="x">إغلاق ✕</button></div>' +
+      (can('del') ? '<button class="del">مسح</button>' : '') + '<button class="x">إغلاق ✕</button></div>' +
       '<div class="vstage"><button class="vnav vprev" title="السابق">‹</button><div class="vbody"></div><button class="vnav vnext" title="التالي">›</button></div></div>');
     document.body.appendChild(v);
     var urls = [];
@@ -1058,7 +1061,7 @@
       setMediaVis([x.id], x.orgVisible === false).then(function () { b.disabled = false; bar(); })
         .catch(function (e) { b.disabled = false; toast(e.message, true); });
     };
-    if (isAdmin()) $('.del', v).onclick = function () {
+    if (can('del')) $('.del', v).onclick = function () {
       if (!confirmInline(this, 'متأكد؟ دوس تاني للمسح')) return;
       var x = cur();
       api('deleteMedia', { id: x.id }).then(function () {
@@ -1094,7 +1097,7 @@
     d.docs.filter(function (x) { return x.type === 'receipt'; }).forEach(function (x) { paid += Number(x.data.paid) || 0; });
     var rec = d.docs.filter(function (x) { return x.type === 'receipt'; })[0];
     if (rec) lastTotal = Number(rec.data.total) || 0;
-    body.innerHTML = (isStaff() ? '<div class="doc-new">' + ['delivery', 'warranty', 'receipt'].map(function (t) {
+    body.innerHTML = (can('edit') ? '<div class="doc-new">' + ['delivery', 'warranty', 'receipt'].map(function (t) {
       var sub = t === 'receipt' ? 'رقم الإيصال بيطلع أوتوماتيك' : t === 'warranty' ? 'رقم الكارت وتاريخ الانتهاء أوتوماتيك' : 'بيانات العميل متملية جاهزة';
       return '<button data-t="' + t + '"><span class="ic">' + DOC_ICON[t] + '</span><span><b>' + F.FORMS[t].title + ' جديد</b><small>' + sub + '</small></span></button>';
     }).join('') + '</div>' : '') +
@@ -1207,7 +1210,7 @@
     Promise.all([pCase, docId ? api('getDoc', { id: docId }) : Promise.resolve(null)]).then(function (r) {
       S.cur = r[0];
       var doc = r[1];
-      if (newType && !isStaff()) { location.hash = '#/case/' + caseId + '/docs'; return; }
+      if (newType && !can('edit')) { location.hash = '#/case/' + caseId + '/docs'; return; }
       var type = doc ? doc.type : newType;
       if (!F.FORMS[type]) { location.hash = '#/case/' + caseId + '/docs'; return; }
       var data = doc ? doc.data : defaults(type, S.cur);
@@ -1219,7 +1222,7 @@
 
   function drawEditor(st) {
     // A saved form opens locked; staff press «✎ تعديل» to change it (e.g. fix a wrong amount on a receipt)
-    var cd = S.cur, form = F.FORMS[st.type], canEdit = isStaff(), locked = !!st.id && !st.editing, ro = !canEdit || locked;
+    var cd = S.cur, form = F.FORMS[st.type], canEdit = can('edit'), locked = !!st.id && !st.editing, ro = !canEdit || locked;
     var main = $('#main');
     main.innerHTML =
       '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button>' +
@@ -1232,7 +1235,7 @@
       (st.id && !ro ? '<button class="btn" id="cx">إلغاء التعديل</button>' : '') +
       (st.id ? (ro ? '<button class="btn' + (canEdit ? '' : ' primary') + '" id="pr">طباعة</button>' : '') + '<button class="btn" id="pdf">تحميل PDF</button>' : '') +
       (st.id && canEdit ? '<button class="btn wa" id="wa">' + WA_ICON + ' واتساب</button>' : '') +
-      (st.id && isAdmin() ? '<button class="btn danger" id="dd">مسح</button>' : '') +
+      (st.id && can('del') ? '<button class="btn danger" id="dd">مسح</button>' : '') +
       '</div></div>' +
       (st.id && canEdit ? '<div class="sbanner ' + (locked ? 'lock' : 'edit') + '">' + (locked ? '🔒 النموذج محفوظ. علشان تغيّر فيه دوس «✎ تعديل».' : '✎ إنت بتعدّل النموذج دلوقتي. التغييرات مش بتتحفظ غير لما تدوس «حفظ».') + '</div>' : '') +
       '<div class="editor"><div class="card panel" id="fp"></div><div class="preview"><div class="preview-box" id="pv"></div>' +
@@ -1931,13 +1934,13 @@
   function viewUsers() {
     var main = shell('users');
     main.innerHTML = '<div class="row"><h1>المستخدمين</h1><span class="spacer"></span><button class="btn primary" id="nu">+ مستخدم جديد</button></div>' +
-      '<p class="muted"><b>أدمن</b>: كل حاجة · <b>موظف</b>: يسجل حالات ويرفع ملفات ويعمل نماذج · <b>جهة</b>: يشوف حالات جهته بس من غير تعديل · <b>توصيف</b>: يشوف صفحة التوصيف بس ويملا فورم توصيف الطرف</p><div id="ul"><div class="spinner"></div></div>';
+      '<p class="muted"><b>أدمن</b>: كل حاجة · <b>موظف</b>: بتختار صلاحياته (تعديل، صور وفيديوهات، مسح) · <b>جهة</b>: يشوف حالات جهته بس من غير تعديل · <b>توصيف</b>: يشوف صفحة التوصيف بس ويملا فورم توصيف الطرف</p><div id="ul"><div class="spinner"></div></div>';
     $('#nu').onclick = function () { userModal({ role: 'staff' }); };
     Promise.all([api('listUsers'), api('listOrgs')]).then(function (r) {
       S.orgs = r[1].map(function (o) { return { id: o.id, name: o.name, phone: o.phone, active: o.active === 'true' }; });
       var users = r[0];
-      $('#ul').innerHTML = '<div class="tbl-wrap"><table class="t"><tr><th>الاسم</th><th>اسم المستخدم</th><th>النوع</th><th>الجهة</th><th>الحالة</th><th></th></tr>' + users.map(function (u) {
-        return '<tr><td><b>' + esc(u.name) + '</b></td><td class="ltr" style="text-align:right">' + esc(u.username) + '</td><td>' + ROLE[u.role] + '</td><td>' + esc(orgName(u.orgId)) + '</td>' +
+      $('#ul').innerHTML = '<div class="tbl-wrap"><table class="t"><tr><th>الاسم</th><th>اسم المستخدم</th><th>النوع</th><th>الجهة / الصلاحيات</th><th>الحالة</th><th></th></tr>' + users.map(function (u) {
+        return '<tr><td><b>' + esc(u.name) + '</b></td><td class="ltr" style="text-align:right">' + esc(u.username) + '</td><td>' + ROLE[u.role] + '</td><td>' + (u.role === 'org' ? esc(orgName(u.orgId)) : permText(u)) + '</td>' +
           '<td>' + (u.active ? '<span class="chip s4">شغال</span>' : '<span class="chip s6">موقوف</span>') + '</td><td style="white-space:nowrap"><button class="btn sm" data-id="' + esc(u.id) + '">تعديل</button> ' +
           (u.id === S.user.id ? '' : '<button class="btn sm danger" data-del="' + esc(u.id) + '">مسح</button>') + '</td></tr>';
       }).join('') + '</table></div>';
@@ -1954,6 +1957,17 @@
     }).catch(function (e) { $('#ul').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
 
+  var PERM_LIST = [
+    ['edit', 'تعديل الحالات والنماذج', 'يعمل حالات ويعدّل بياناتها ومرحلتها والمتابعات والصيانة، ويعمل ويعدّل النماذج. من غيرها: يشوف الحالات بس من غير النماذج'],
+    ['media', 'الصور والفيديوهات', 'يرفع صور وفيديوهات، ويغيّر أساميها، ويحدد اللي يظهر للجهة'],
+    ['del', 'المسح', 'يمسح حالات ونماذج وصور وصيانة (بتروح المحذوفات)']];
+  function permText(u) {
+    if (u.role === 'admin') return '<span class="muted small">كل حاجة</span>';
+    if (u.role !== 'staff') return '';
+    var ps = u.perms || [];
+    return ps.length ? PERM_LIST.filter(function (p) { return ps.indexOf(p[0]) >= 0; }).map(function (p) { return '<span class="chip">' + p[1] + '</span>'; }).join(' ') : '<span class="chip s6">مشاهدة الحالات بس</span>';
+  }
+
   function userModal(u) {
     var body = h('<div style="display:grid;gap:12px">' +
       '<label class="f"><span>الاسم</span><input class="i" name="name" value="' + esc(u.name || '') + '"></label>' +
@@ -1963,10 +1977,14 @@
       S.orgs.map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.name) + '</option>'; }).join('') + '</select></label>' +
       '<label class="f"><span>' + (u.id ? 'باسورد جديد (سيبه فاضي لو مش عايز تغيّره)' : 'الباسورد (6 حروف على الأقل)') + '</span>' +
       '<div class="row" style="flex-wrap:nowrap"><input class="i ltr" name="password" autocomplete="new-password"><button type="button" class="btn sm" id="gen">توليد</button></div></label>' +
+      '<fieldset id="permF"><legend>صلاحيات الموظف</legend>' + PERM_LIST.map(function (p) {
+        var on = (u.perms || ['edit', 'media']).indexOf(p[0]) >= 0;
+        return '<label class="chk"><input type="checkbox" name="perm" value="' + p[0] + '"' + (on ? ' checked' : '') + '><span><b>' + p[1] + '</b><br><span class="muted small">' + p[2] + '</span></span></label>';
+      }).join('') + '</fieldset>' +
       '<label class="chk"><input type="checkbox" name="active"' + (u.id && !u.active ? '' : ' checked') + '>الحساب شغال</label></div>');
     $('[name=role]', body).value = u.role || 'staff';
     $('[name=orgId]', body).value = u.orgId || '';
-    function sync() { $('#orgF', body).style.display = $('[name=role]', body).value === 'org' ? '' : 'none'; }
+    function sync() { var r = $('[name=role]', body).value; $('#orgF', body).style.display = r === 'org' ? '' : 'none'; $('#permF', body).style.display = r === 'staff' ? '' : 'none'; }
     $('[name=role]', body).onchange = sync; sync();
     $('#gen', body).onclick = function () {
       var c = 'abcdefghjkmnpqrstuvwxyz23456789', s = '';
@@ -1978,7 +1996,9 @@
       {
         label: 'حفظ', cls: 'primary', onClick: function () {
           var x = { id: u.id, name: $('[name=name]', body).value, username: $('[name=username]', body).value, role: $('[name=role]', body).value,
-            orgId: $('[name=orgId]', body).value, password: $('[name=password]', body).value, active: $('[name=active]', body).checked };
+            orgId: $('[name=orgId]', body).value, password: $('[name=password]', body).value, active: $('[name=active]', body).checked,
+            perms: $$('[name=perm]', body).filter(function (c) { return c.checked; }).map(function (c) { return c.value; }) };
+          if (x.role === 'staff' && !x.perms.length) x.perms = ['none'];
           return api('saveUser', { user: x }).then(function () {
             toast('اتحفظ' + (x.password ? ' — ابعت اليوزر والباسورد للشخص بنفسك' : ''));
             viewUsers();
