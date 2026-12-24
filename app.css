@@ -220,7 +220,7 @@ table.t tr:last-child td { border-bottom: 0; }
 .tbl-wrap { overflow-x: auto; }
 
 /* ---------- modal / viewer ---------- */
-.modal-bg { position: fixed; inset: 0; background: rgba(5, 25, 50, .55); z-index: 50; display: grid; place-items: center; padding: 16px; }
+.modal-bg { position: fixed; inset: 0; background: rgba(5, 25, 50, .55); z-index: 70; display: grid; place-items: center; padding: 16px; }
 .modal { background: #fff; border-radius: 18px; width: 100%; max-width: 480px; padding: 22px; max-height: 92vh; overflow: auto; display: grid; gap: 14px; }
 .modal h2 { margin: 0; }
 .viewer { position: fixed; inset: 0; background: rgba(3, 14, 30, .94); z-index: 60; display: flex; flex-direction: column; }

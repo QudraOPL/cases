@@ -962,6 +962,7 @@
     if (!m) return;
     var v = h('<div class="viewer"><div class="vbar"><span class="nm">' + esc(m.name) + ' · ' + fmtSize(m.size) + '</span>' +
       '<a class="dl hidden" download="' + esc(m.name) + '">تحميل</a>' +
+      (isAdmin() ? '<button class="ren">✎ تغيير الاسم</button>' : '') +
       (orgVisCtl() ? '<button class="vis">' + (m.orgVisible === false ? '🚫 مخفي عن الجهة' : '👁 ظاهر للجهة') + '</button>' : '') +
       (isAdmin() ? '<button class="del">مسح</button>' : '') + '<button class="x">إغلاق ✕</button></div>' +
       '<div class="vbody"><div class="loading">بيتحمّل…<div class="bar"><i></i></div></div></div></div>');
@@ -971,6 +972,24 @@
     function onKey(e) { if (e.key === 'Escape') close(); }
     document.addEventListener('keydown', onKey);
     $('.x', v).onclick = close;
+    if ($('.ren', v)) $('.ren', v).onclick = function () {
+      var dot = m.name.lastIndexOf('.'), base = dot > 0 ? m.name.slice(0, dot) : m.name;
+      var body = h('<div><label class="f"><span>الاسم الجديد</span><input class="i" name="nm"></label><p class="muted small">الامتداد (زي .jpg أو .mp4) بيفضل زي ما هو لوحده.</p></div>');
+      $('[name=nm]', body).value = base;
+      openModal('تغيير اسم الملف', body, [
+        { label: 'حفظ', cls: 'primary', onClick: function () {
+          return api('renameMedia', { id: m.id, name: $('[name=nm]', body).value }).then(function (r) {
+            S.cur.media.forEach(function (x) { if (x.id === m.id) x.name = r.name; });
+            m.name = r.name;
+            $('.nm', v).textContent = r.name + ' · ' + fmtSize(m.size);
+            var dl = $('.dl', v); if (dl) dl.setAttribute('download', r.name);
+            drawMediaGrid(); toast('اتغير الاسم ✓');
+          });
+        } },
+        { label: 'إلغاء' }
+      ]);
+      setTimeout(function () { var i = $('[name=nm]', body); i.focus(); i.select(); }, 50);
+    };
     if ($('.vis', v)) $('.vis', v).onclick = function () {
       var b = this; b.disabled = true;
       setMediaVis([m.id], m.orgVisible === false).then(function () { b.disabled = false; b.textContent = m.orgVisible === false ? '🚫 مخفي عن الجهة' : '👁 ظاهر للجهة'; })
