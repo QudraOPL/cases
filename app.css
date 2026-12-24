@@ -458,12 +458,14 @@ main.board-wide { max-width: 1600px; }
 .cam-lbl { font-size: 12px; opacity: .7; margin-top: 4px; }
 .cam-chk { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-top: 4px; }
 .cam-info { opacity: .8; line-height: 1.6; }
-.cam-stage { flex: 1; position: relative; min-height: 0; display: grid; place-items: center; }
-.cam-stage video { width: 100%; height: 100%; object-fit: contain; }
+.cam-stage { flex: 1 1 0; position: relative; min-height: 0; overflow: hidden; }
+.cam-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .cam-stage video.mirror { transform: scaleX(-1); }
 .cam-rec { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: var(--danger); padding: 4px 12px; border-radius: 14px; font-size: 14px; direction: ltr; }
 .cam-rec[hidden], .cam-msg[hidden] { display: none; }
-.cam-msg { position: absolute; inset: auto 20px; background: rgba(0,0,0,.7); padding: 16px; border-radius: 12px; text-align: center; }
+.cam-msg { position: absolute; left: 16px; right: 16px; top: 50%; transform: translateY(-50%); z-index: 2; background: rgba(0,0,0,.8); padding: 16px; border-radius: 12px; text-align: center; line-height: 1.7; }
+.cam-set .btn { margin-top: 6px; }
+.cam-rec { z-index: 2; }
 .cam-bot { padding: 10px 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); display: grid; gap: 10px; }
 .cam-tray { display: flex; gap: 6px; overflow-x: auto; min-height: 0; }
 .cam-tray:empty { display: none; }

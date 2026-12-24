@@ -880,8 +880,17 @@
     return '';
   }
 
+  // falls back to the phone's own camera app (its own quality settings)
+  function nativeCamera(extra, mode) {
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = mode === 'video' ? 'video/*' : 'image/*'; inp.setAttribute('capture', 'environment');
+    inp.style.display = 'none'; document.body.appendChild(inp);
+    inp.onchange = function () { if (inp.files.length && S.cur) queueUploads(Array.prototype.slice.call(inp.files), extra); inp.remove(); };
+    inp.click();
+  }
+
   function openCamera(extra) {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('المتصفح ده مش بيدعم الكاميرا من جوه البورتال، استخدم «ارفع» وصوّر من كاميرا الموبايل', true); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('المتصفح ده مش بيدعم الكاميرا من جوه البورتال، هفتحلك كاميرا الموبايل', true); nativeCamera(extra, camPrefs().mode); return; }
     var p = camPrefs(), stream = null, rec = null, chunks = [], recT0 = 0, timer = null, shots = [], torchOn = false, busy = false;
     var ov = h('<div class="cam">' +
       '<div class="cam-top"><button class="cam-ic" data-a="close" title="قفل">✕</button>' +
@@ -891,14 +900,18 @@
       '<div class="cam-lbl">الجودة</div><div class="cam-seg col" data-g="q">' + CAM_Q.map(function (q) { return '<button data-v="' + q.k + '">' + q.label + '</button>'; }).join('') + '</div>' +
       '<div class="cam-lbl">الكاميرا</div><div class="cam-seg" data-g="facing"><button data-v="environment">الخلفية</button><button data-v="user">الأمامية</button></div>' +
       '<label class="cam-chk"><input type="checkbox" data-a="audio"> تسجيل الصوت مع الفيديو</label>' +
-      '<div class="cam-info small"></div></div>' +
-      '<div class="cam-stage"><video playsinline muted autoplay></video><div class="cam-rec" hidden>● <span>00:00</span></div><div class="cam-msg" hidden></div></div>' +
+      '<div class="cam-info small"></div><button class="btn sm" data-a="native">📱 افتح كاميرا الموبايل بدل كده</button></div>' +
+      '<div class="cam-stage"><div class="cam-rec" hidden>● <span>00:00</span></div><div class="cam-msg" hidden></div></div>' +
       '<div class="cam-bot"><div class="cam-tray"></div>' +
       '<div class="cam-ctl"><button class="cam-ic" data-a="torch" title="الفلاش" hidden>🔦</button>' +
       '<button class="cam-shot" data-a="shot" title="صوّر"><i></i></button>' +
       '<button class="cam-ic" data-a="flip" title="قلب الكاميرا">🔄</button></div>' +
       '<button class="btn primary cam-up" data-a="up" disabled>⬆ ارفع</button></div></div>');
-    var video = $('video', ov), info = $('.cam-info', ov), msg = $('.cam-msg', ov);
+    var info = $('.cam-info', ov), msg = $('.cam-msg', ov), video = document.createElement('video');
+    // iOS Safari only plays a live camera inline when these are set as properties, not just attributes
+    video.muted = true; video.defaultMuted = true; video.autoplay = true; video.playsInline = true;
+    video.setAttribute('muted', ''); video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', ''); video.setAttribute('autoplay', '');
+    $('.cam-stage', ov).insertBefore(video, $('.cam-stage', ov).firstChild);
     document.body.appendChild(ov);
     document.body.style.overflow = 'hidden';
 
@@ -916,11 +929,22 @@
       stop(); msg.hidden = true;
       var q = qual();
       var c = { video: { facingMode: { ideal: p.facing }, width: { ideal: q.w }, height: { ideal: q.h } }, audio: p.mode === 'video' && p.audio };
-      return navigator.mediaDevices.getUserMedia(c).catch(function (e) {
-        if (c.audio) { c.audio = false; toast('مقدرتش أفتح المايك، الفيديو هيتسجل من غير صوت', true); return navigator.mediaDevices.getUserMedia(c); }
-        throw e;
-      }).then(function (s) {
-        stream = s; video.srcObject = s; video.play().catch(function () { });
+      var gum = function (cc) { return navigator.mediaDevices.getUserMedia(cc); };
+      var tries = [c, { video: { facingMode: p.facing, width: { ideal: q.w } }, audio: c.audio }, { video: { facingMode: p.facing }, audio: c.audio }, { video: true, audio: c.audio }];
+      var attempt = function (i, last) {
+        if (i >= tries.length) return Promise.reject(last);
+        return gum(tries[i]).catch(function (e) {
+          if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) {
+            if (tries[i].audio) { tries.forEach(function (t) { t.audio = false; }); toast('مقدرتش أفتح المايك، الفيديو هيتسجل من غير صوت', true); return attempt(i, e); }
+            throw e;
+          }
+          return attempt(i + 1, e);
+        });
+      };
+      return attempt(0).then(function (s) {
+        stream = s; video.srcObject = s;
+        var pl = video.play(); if (pl && pl.catch) pl.catch(function () { tapToPlay(); });
+        setTimeout(function () { if (stream === s && !video.videoWidth) tapToPlay(); }, 2500);
         var t = track(), st = t.getSettings ? t.getSettings() : {}, caps = t.getCapabilities ? t.getCapabilities() : {};
         var w = st.width || 0, hh = st.height || 0, big = Math.max(w, hh), small = Math.min(w, hh);
         info.innerHTML = w ? 'الكاميرا شغالة على <b class="ltr">' + big + '×' + small + '</b>' + (big < Math.max(q.w, q.h) ? ' — دي أعلى جودة الكاميرا دي بتدعمها' : '') : '';
@@ -928,8 +952,16 @@
         video.classList.toggle('mirror', p.facing === 'user');
       }).catch(function (e) {
         msg.hidden = false;
-        msg.textContent = e && e.name === 'NotAllowedError' ? 'لازم تسمح للبورتال يستخدم الكاميرا من إعدادات المتصفح' : 'مقدرتش أفتح الكاميرا: ' + (e && e.message || e);
+        var why = e && e.name === 'NotAllowedError' ? 'المتصفح رافض يدّي البورتال الكاميرا. في الآيفون: الإعدادات ← Safari (أو Chrome/Brave) ← الكاميرا ← اسمح، أو دوس «aA» جنب العنوان ← إعدادات الموقع ← الكاميرا ← سماح.'
+          : e && e.name === 'NotReadableError' ? 'الكاميرا مشغولة في برنامج تاني، اقفله وجرب تاني.'
+          : 'مقدرتش أفتح الكاميرا (' + (e && (e.name || e.message) || e) + ').';
+        msg.innerHTML = '<div>' + esc(why) + '</div><div class="row" style="justify-content:center;margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn sm" data-a="retry">🔁 جرب تاني</button><button class="btn sm primary" data-a="native">📱 افتح كاميرا الموبايل</button></div>';
       });
+    }
+    function tapToPlay() {
+      if (video.videoWidth && !video.paused) return;
+      msg.hidden = false;
+      msg.innerHTML = '<button class="btn primary" data-a="play">▶ دوس هنا لتشغيل الكاميرا</button>';
     }
     function addShot(blob, name) {
       var url = URL.createObjectURL(blob), file;
@@ -994,6 +1026,9 @@
       var act = a.dataset.a;
       if (act === 'close') close();
       else if (act === 'set') $('.cam-set', ov).hidden = !$('.cam-set', ov).hidden;
+      else if (act === 'play') { msg.hidden = true; video.play().catch(function () { tapToPlay(); }); }
+      else if (act === 'retry') start();
+      else if (act === 'native') { if (shots.length) { toast('ارفع اللي صورته الأول', true); return; } var ex = extra, md = p.mode; close(true); nativeCamera(ex, md); }
       else if (act === 'flip') { if (rec) return; p.facing = p.facing === 'user' ? 'environment' : 'user'; camSave(p); seg(); start(); }
       else if (act === 'torch') { var t = track(); torchOn = !torchOn; t.applyConstraints({ advanced: [{ torch: torchOn }] }).catch(function () { }); a.classList.toggle('on', torchOn); }
       else if (act === 'shot') { if (p.mode === 'photo') photo(); else if (rec) rec.stop(); else recStart(); }
