@@ -696,7 +696,11 @@
 
   function bindTiles(el) {
     $$('.mitem', el).forEach(function (t) {
-      t.onclick = function () { openViewer(S.cur.media.filter(function (m) { return m.id === t.dataset.id; })[0]); };
+      t.onclick = function () {
+        var byId = {}; S.cur.media.forEach(function (m) { byId[m.id] = m; });
+        var gallery = $$('.mitem', el).map(function (x) { return byId[x.dataset.id]; }).filter(Boolean); // same order as on screen
+        openViewer(byId[t.dataset.id], gallery);
+      };
     });
     $$('[data-vis]', el).forEach(function (b) {
       b.onclick = function (e) {
@@ -958,31 +962,79 @@
     return next();
   }
 
-  function openViewer(m) {
+  // Photo/video viewer. Arrow keys (and the ‹ › buttons, or a swipe on the phone) move to the next/previous item of the same gallery.
+  function openViewer(m, list) {
     if (!m) return;
-    var v = h('<div class="viewer"><div class="vbar"><span class="nm">' + esc(m.name) + ' · ' + fmtSize(m.size) + '</span>' +
-      '<a class="dl hidden" download="' + esc(m.name) + '">تحميل</a>' +
+    list = list && list.length ? list : [m];
+    var idx = Math.max(0, list.indexOf(m)), token = 0;
+    var v = h('<div class="viewer"><div class="vbar"><span class="nm"></span><span class="vpos" dir="ltr"></span>' +
+      '<a class="dl hidden">تحميل</a>' +
       (isAdmin() ? '<button class="ren">✎ تغيير الاسم</button>' : '') +
-      (orgVisCtl() ? '<button class="vis">' + (m.orgVisible === false ? '🚫 مخفي عن الجهة' : '👁 ظاهر للجهة') + '</button>' : '') +
+      (orgVisCtl() ? '<button class="vis"></button>' : '') +
       (isAdmin() ? '<button class="del">مسح</button>' : '') + '<button class="x">إغلاق ✕</button></div>' +
-      '<div class="vbody"><div class="loading">بيتحمّل…<div class="bar"><i></i></div></div></div></div>');
+      '<div class="vstage"><button class="vnav vprev" title="السابق">‹</button><div class="vbody"></div><button class="vnav vnext" title="التالي">›</button></div></div>');
     document.body.appendChild(v);
     var urls = [];
+    function cur() { return list[idx]; }
     function close() { v.remove(); urls.forEach(URL.revokeObjectURL); document.removeEventListener('keydown', onKey); }
-    function onKey(e) { if (e.key === 'Escape') close(); }
+    function rtl() { return (document.documentElement.dir || getComputedStyle(document.documentElement).direction) === 'rtl'; }
+    function go(step) {
+      if (list.length < 2) return;
+      var n = idx + step; if (n < 0 || n >= list.length) return;
+      idx = n; show();
+    }
+    function onKey(e) {
+      if ($('.modal-bg')) return; // typing in the rename box
+      if (e.key === 'Escape') close();
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); go(rtl() ? 1 : -1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); go(rtl() ? -1 : 1); }
+    }
     document.addEventListener('keydown', onKey);
     $('.x', v).onclick = close;
+    // in Arabic the next item is to the left, in English to the right
+    $('.vprev', v).onclick = function () { go(-1); };
+    $('.vnext', v).onclick = function () { go(1); };
+    var sx = null;
+    $('.vbody', v).addEventListener('touchstart', function (e) { sx = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+    $('.vbody', v).addEventListener('touchend', function (e) {
+      if (sx === null) return;
+      var dx = e.changedTouches[0].clientX - sx; sx = null;
+      if (Math.abs(dx) > 50) go((dx < 0) === rtl() ? 1 : -1);
+    });
+    function bar() {
+      var x = cur();
+      $('.nm', v).textContent = x.name + ' · ' + fmtSize(x.size);
+      $('.vpos', v).textContent = list.length > 1 ? (idx + 1) + ' / ' + list.length : '';
+      var vb = $('.vis', v); if (vb) vb.textContent = x.orgVisible === false ? '🚫 مخفي عن الجهة' : '👁 ظاهر للجهة';
+      $('.vprev', v).disabled = idx === 0; $('.vnext', v).disabled = idx === list.length - 1;
+      $('.vprev', v).hidden = $('.vnext', v).hidden = list.length < 2;
+    }
+    function show() {
+      var x = cur(), my = ++token, bodyEl = $('.vbody', v), dl = $('.dl', v);
+      bar();
+      dl.classList.add('hidden'); dl.setAttribute('download', x.name);
+      bodyEl.innerHTML = '<div class="loading">بيتحمّل…<div class="bar"><i></i></div></div>';
+      downloadDriveFile(x.fileId, function (p) { if (my !== token) return; var b = $('.loading .bar i', v); if (b) b.style.width = Math.round(p * 100) + '%'; }).then(function (blob) {
+        if (my !== token) return;
+        var url = URL.createObjectURL(blob); urls.push(url);
+        dl.href = url; dl.classList.remove('hidden');
+        if (/^video\//.test(x.mime)) bodyEl.innerHTML = '<video controls autoplay playsinline src="' + url + '"></video>';
+        else if (/^image\//.test(x.mime)) bodyEl.innerHTML = '<img src="' + url + '" alt="">';
+        else if (x.mime === 'application/pdf') bodyEl.innerHTML = '<iframe src="' + url + '"></iframe>';
+        else bodyEl.innerHTML = '<div class="loading">الملف جاهز، دوس تحميل</div>';
+        // get the neighbours ready so moving is instant (small files only)
+        [list[idx + 1], list[idx - 1]].forEach(function (n) { if (n && Number(n.size) < 15 * 1024 * 1024) downloadDriveFile(n.fileId).catch(function () {}); });
+      }).catch(function (e) { if (my === token) bodyEl.innerHTML = '<div class="loading">' + esc(e.message) + '</div>'; });
+    }
     if ($('.ren', v)) $('.ren', v).onclick = function () {
-      var dot = m.name.lastIndexOf('.'), base = dot > 0 ? m.name.slice(0, dot) : m.name;
+      var x = cur(), dot = x.name.lastIndexOf('.'), base = dot > 0 ? x.name.slice(0, dot) : x.name;
       var body = h('<div><label class="f"><span>الاسم الجديد</span><input class="i" name="nm"></label><p class="muted small">الامتداد (زي .jpg أو .mp4) بيفضل زي ما هو لوحده.</p></div>');
       $('[name=nm]', body).value = base;
       openModal('تغيير اسم الملف', body, [
         { label: 'حفظ', cls: 'primary', onClick: function () {
-          return api('renameMedia', { id: m.id, name: $('[name=nm]', body).value }).then(function (r) {
-            S.cur.media.forEach(function (x) { if (x.id === m.id) x.name = r.name; });
-            m.name = r.name;
-            $('.nm', v).textContent = r.name + ' · ' + fmtSize(m.size);
-            var dl = $('.dl', v); if (dl) dl.setAttribute('download', r.name);
+          return api('renameMedia', { id: x.id, name: $('[name=nm]', body).value }).then(function (r) {
+            S.cur.media.forEach(function (y) { if (y.id === x.id) y.name = r.name; });
+            x.name = r.name; bar(); $('.dl', v).setAttribute('download', r.name);
             drawMediaGrid(); toast('اتغير الاسم ✓');
           });
         } },
@@ -991,27 +1043,22 @@
       setTimeout(function () { var i = $('[name=nm]', body); i.focus(); i.select(); }, 50);
     };
     if ($('.vis', v)) $('.vis', v).onclick = function () {
-      var b = this; b.disabled = true;
-      setMediaVis([m.id], m.orgVisible === false).then(function () { b.disabled = false; b.textContent = m.orgVisible === false ? '🚫 مخفي عن الجهة' : '👁 ظاهر للجهة'; })
+      var b = this, x = cur(); b.disabled = true;
+      setMediaVis([x.id], x.orgVisible === false).then(function () { b.disabled = false; bar(); })
         .catch(function (e) { b.disabled = false; toast(e.message, true); });
     };
     if (isAdmin()) $('.del', v).onclick = function () {
       if (!confirmInline(this, 'متأكد؟ دوس تاني للمسح')) return;
-      api('deleteMedia', { id: m.id }).then(function () {
-        S.cur.media = S.cur.media.filter(function (x) { return x.id !== m.id; });
-        close(); drawMediaGrid(); toast('اتمسح');
+      var x = cur();
+      api('deleteMedia', { id: x.id }).then(function () {
+        S.cur.media = S.cur.media.filter(function (y) { return y.id !== x.id; });
+        list = list.filter(function (y) { return y.id !== x.id; });
+        drawMediaGrid(); toast('اتمسح');
         var n = $('#tabs button[data-t=media] .n'); if (n) n.textContent = caseMedia().length;
+        if (!list.length) close(); else { idx = Math.min(idx, list.length - 1); show(); }
       }).catch(function (e) { toast(e.message, true); });
     };
-    downloadDriveFile(m.fileId, function (p) { var b = $('.loading .bar i', v); if (b) b.style.width = Math.round(p * 100) + '%'; }).then(function (blob) {
-      var url = URL.createObjectURL(blob); urls.push(url);
-      var dl = $('.dl', v); dl.href = url; dl.classList.remove('hidden');
-      var bodyEl = $('.vbody', v);
-      if (/^video\//.test(m.mime)) bodyEl.innerHTML = '<video controls autoplay playsinline src="' + url + '"></video>';
-      else if (/^image\//.test(m.mime)) bodyEl.innerHTML = '<img src="' + url + '" alt="">';
-      else if (m.mime === 'application/pdf') bodyEl.innerHTML = '<iframe src="' + url + '"></iframe>';
-      else bodyEl.innerHTML = '<div class="loading">الملف جاهز، دوس تحميل</div>';
-    }).catch(function (e) { $('.vbody', v).innerHTML = '<div class="loading">' + esc(e.message) + '</div>'; });
+    show();
   }
 
   function confirmInline(btn, msg) {
