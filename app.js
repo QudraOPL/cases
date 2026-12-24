@@ -583,7 +583,9 @@
       '<label class="dropzone" id="dz"><input type="file" id="fi" multiple accept="image/*,video/*,application/pdf" hidden>' +
       '<div style="font-size:28px">⬆️</div><b>ارفع صور أو فيديوهات</b><div class="small">اسحب الملفات هنا أو دوس للاختيار — من الموبايل تقدر تصور على طول</div></label>' : '') +
       (can('media') && d.case.orgId ? '<label class="chk newvis"><input type="checkbox" id="nvis"' + (S.newMediaHidden ? '' : ' checked') + '> الملفات الجديدة اللي هترفعها تظهر للجهة (' + esc(d.case.orgName || orgName(d.case.orgId)) + ')</label>' : '') +
+      (can('media') ? '<div class="camrow"><button class="btn" id="camb">🎥 صوّر بالكاميرا (تختار الجودة)</button></div>' : '') +
       '<div class="uploads" id="ups"></div><div class="dlall-bar" id="dab"></div><div id="mg"></div>';
+    if ($('#camb')) $('#camb').onclick = function () { openCamera(); };
     if ($('#nvis')) $('#nvis').onchange = function () { S.newMediaHidden = !this.checked; };
     drawDlAll();
     if (can('media')) {
@@ -729,6 +731,7 @@
     list.forEach(function (m) {
       var card = $('.maint[data-id="' + m.id + '"]', body);
       if (isStaff()) {
+        $$('.m-cam', card).forEach(function (b) { b.onclick = function () { openCamera({ maintId: m.id, stage: b.dataset.stage }); }; });
         $$('input[type=file]', card).forEach(function (inp) {
           inp.onchange = function () { queueUploads(Array.prototype.slice.call(this.files), { maintId: m.id, stage: inp.dataset.stage }); this.value = ''; };
         });
@@ -762,7 +765,7 @@
     var inN = maintMedia(m.id, 'in').length;
     function stage(st, title, hint) {
       return '<div class="mstage"><div class="msh"><b>' + title + '</b><span class="n mcount" data-mid="' + esc(m.id) + '" data-stage="' + st + '">0</span>' +
-        (can('media') ? '<label class="btn sm"><input type="file" multiple accept="image/*,video/*" data-stage="' + st + '" hidden>📷 صوّر / ارفع</label>' : '') + '</div>' +
+        (can('media') ? '<label class="btn sm"><input type="file" multiple accept="image/*,video/*" data-stage="' + st + '" hidden>📁 ارفع</label><button class="btn sm m-cam" data-stage="' + st + '">🎥 كاميرا</button>' : '') + '</div>' +
         (hint ? '<div class="muted small">' + hint + '</div>' : '') +
         '<div class="uploads mups" data-mid="' + esc(m.id) + '" data-stage="' + st + '"></div><div class="mgal" data-mid="' + esc(m.id) + '" data-stage="' + st + '"></div></div>';
     }
@@ -852,6 +855,158 @@
       Object.keys(map || {}).forEach(function (k) { S.thumbs[k] = map[k]; });
       if (S.cur && S.cur.case.id === caseId) { drawMediaGrid(); }
     }).catch(function () { thumbBusy = false; });
+  }
+
+  /* ---------- in-app camera with quality settings ---------- */
+  var CAM_Q = [
+    { k: 'sd', label: 'عادية · 720p', w: 1280, h: 720, vbps: 2500000 },
+    { k: 'hd', label: 'عالية · 1080p', w: 1920, h: 1080, vbps: 6000000 },
+    { k: '4k', label: 'أعلى جودة · 4K', w: 3840, h: 2160, vbps: 16000000 }
+  ];
+  function camPrefs() {
+    var p = { q: 'hd', facing: 'environment', mode: 'photo', audio: true };
+    try { Object.assign(p, JSON.parse(localStorage.getItem('qudraCam') || '{}')); } catch (e) { }
+    return p;
+  }
+  function camSave(p) { try { localStorage.setItem('qudraCam', JSON.stringify(p)); } catch (e) { } }
+  function camStamp() {
+    var d = new Date(), z = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '_' + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds());
+  }
+  function recMime() {
+    if (!window.MediaRecorder) return '';
+    var c = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+    for (var i = 0; i < c.length; i++) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(c[i])) return c[i];
+    return '';
+  }
+
+  function openCamera(extra) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('المتصفح ده مش بيدعم الكاميرا من جوه البورتال، استخدم «ارفع» وصوّر من كاميرا الموبايل', true); return; }
+    var p = camPrefs(), stream = null, rec = null, chunks = [], recT0 = 0, timer = null, shots = [], torchOn = false, busy = false;
+    var ov = h('<div class="cam">' +
+      '<div class="cam-top"><button class="cam-ic" data-a="close" title="قفل">✕</button>' +
+      '<div class="cam-seg" data-g="mode"><button data-v="photo">📷 صورة</button><button data-v="video">🎥 فيديو</button></div>' +
+      '<button class="cam-ic" data-a="set" title="الإعدادات">⚙️</button></div>' +
+      '<div class="cam-set" hidden><b>إعدادات الكاميرا</b>' +
+      '<div class="cam-lbl">الجودة</div><div class="cam-seg col" data-g="q">' + CAM_Q.map(function (q) { return '<button data-v="' + q.k + '">' + q.label + '</button>'; }).join('') + '</div>' +
+      '<div class="cam-lbl">الكاميرا</div><div class="cam-seg" data-g="facing"><button data-v="environment">الخلفية</button><button data-v="user">الأمامية</button></div>' +
+      '<label class="cam-chk"><input type="checkbox" data-a="audio"> تسجيل الصوت مع الفيديو</label>' +
+      '<div class="cam-info small"></div></div>' +
+      '<div class="cam-stage"><video playsinline muted autoplay></video><div class="cam-rec" hidden>● <span>00:00</span></div><div class="cam-msg" hidden></div></div>' +
+      '<div class="cam-bot"><div class="cam-tray"></div>' +
+      '<div class="cam-ctl"><button class="cam-ic" data-a="torch" title="الفلاش" hidden>🔦</button>' +
+      '<button class="cam-shot" data-a="shot" title="صوّر"><i></i></button>' +
+      '<button class="cam-ic" data-a="flip" title="قلب الكاميرا">🔄</button></div>' +
+      '<button class="btn primary cam-up" data-a="up" disabled>⬆ ارفع</button></div></div>');
+    var video = $('video', ov), info = $('.cam-info', ov), msg = $('.cam-msg', ov);
+    document.body.appendChild(ov);
+    document.body.style.overflow = 'hidden';
+
+    function seg() {
+      $$('.cam-seg', ov).forEach(function (g) {
+        $$('button', g).forEach(function (b) { b.classList.toggle('on', String(p[g.dataset.g]) === b.dataset.v); });
+      });
+      $('[data-a=audio]', ov).checked = !!p.audio;
+      ov.classList.toggle('vid', p.mode === 'video');
+    }
+    function qual() { return CAM_Q.filter(function (q) { return q.k === p.q; })[0] || CAM_Q[1]; }
+    function stop() { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    function track() { return stream && stream.getVideoTracks()[0]; }
+    function start() {
+      stop(); msg.hidden = true;
+      var q = qual();
+      var c = { video: { facingMode: { ideal: p.facing }, width: { ideal: q.w }, height: { ideal: q.h } }, audio: p.mode === 'video' && p.audio };
+      return navigator.mediaDevices.getUserMedia(c).catch(function (e) {
+        if (c.audio) { c.audio = false; toast('مقدرتش أفتح المايك، الفيديو هيتسجل من غير صوت', true); return navigator.mediaDevices.getUserMedia(c); }
+        throw e;
+      }).then(function (s) {
+        stream = s; video.srcObject = s; video.play().catch(function () { });
+        var t = track(), st = t.getSettings ? t.getSettings() : {}, caps = t.getCapabilities ? t.getCapabilities() : {};
+        var w = st.width || 0, hh = st.height || 0, big = Math.max(w, hh), small = Math.min(w, hh);
+        info.innerHTML = w ? 'الكاميرا شغالة على <b class="ltr">' + big + '×' + small + '</b>' + (big < Math.max(q.w, q.h) ? ' — دي أعلى جودة الكاميرا دي بتدعمها' : '') : '';
+        $('[data-a=torch]', ov).hidden = !caps.torch; torchOn = false;
+        video.classList.toggle('mirror', p.facing === 'user');
+      }).catch(function (e) {
+        msg.hidden = false;
+        msg.textContent = e && e.name === 'NotAllowedError' ? 'لازم تسمح للبورتال يستخدم الكاميرا من إعدادات المتصفح' : 'مقدرتش أفتح الكاميرا: ' + (e && e.message || e);
+      });
+    }
+    function addShot(blob, name) {
+      var url = URL.createObjectURL(blob), file;
+      try { file = new File([blob], name, { type: blob.type }); } catch (e) { file = blob; file.name = name; }
+      var s = { file: file, url: url };
+      shots.push(s);
+      var el = h('<div class="cam-th">' + (/^video/.test(blob.type) ? '<video src="' + url + '" muted playsinline></video><span>🎥</span>' : '<img src="' + url + '">') + '<button title="شيل">✕</button></div>');
+      $('button', el).onclick = function () { URL.revokeObjectURL(url); shots.splice(shots.indexOf(s), 1); el.remove(); upBtn(); };
+      $('.cam-tray', ov).appendChild(el); el.scrollIntoView({ inline: 'end', block: 'nearest' });
+      upBtn();
+    }
+    function upBtn() { var b = $('[data-a=up]', ov); b.disabled = !shots.length || !!rec; b.textContent = '⬆ ارفع' + (shots.length ? ' (' + shots.length + ')' : ''); }
+    function photo() {
+      var t = track(); if (!t || busy) return;
+      busy = true; ov.classList.add('flash'); setTimeout(function () { ov.classList.remove('flash'); }, 150);
+      var name = 'IMG_' + camStamp() + '.jpg';
+      var viaCanvas = function () {
+        var cv = document.createElement('canvas'); cv.width = video.videoWidth; cv.height = video.videoHeight;
+        cv.getContext('2d').drawImage(video, 0, 0);
+        return new Promise(function (res) { cv.toBlob(res, 'image/jpeg', 0.95); });
+      };
+      var pr = window.ImageCapture ? new ImageCapture(t).takePhoto().catch(viaCanvas) : viaCanvas();
+      pr.then(function (b) { busy = false; if (b) addShot(b, name); }).catch(function (e) { busy = false; toast('مقدرتش أصوّر: ' + e.message, true); });
+    }
+    function recStart() {
+      if (!stream || !window.MediaRecorder) { toast('المتصفح ده مش بيدعم تسجيل الفيديو من جوه البورتال', true); return; }
+      var mt = recMime(), opt = { videoBitsPerSecond: qual().vbps };
+      if (mt) opt.mimeType = mt;
+      try { rec = new MediaRecorder(stream, opt); } catch (e) { rec = new MediaRecorder(stream); }
+      chunks = [];
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      rec.onstop = function () {
+        var type = (rec.mimeType || mt || 'video/webm').split(';')[0], ext = /mp4/.test(type) ? 'mp4' : 'webm';
+        var b = new Blob(chunks, { type: type }); rec = null; chunks = [];
+        ov.classList.remove('recording'); $('.cam-rec', ov).hidden = true; clearInterval(timer);
+        if (b.size) addShot(b, 'VID_' + camStamp() + '.' + ext); else upBtn();
+      };
+      rec.start(1000); recT0 = Date.now();
+      ov.classList.add('recording'); $('.cam-rec', ov).hidden = false; upBtn();
+      timer = setInterval(function () {
+        var s = Math.floor((Date.now() - recT0) / 1000);
+        $('.cam-rec span', ov).textContent = (s < 600 ? '0' : '') + Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60);
+      }, 500);
+    }
+    function close(force) {
+      if (rec) { toast('وقّف التسجيل الأول', true); return; }
+      if (shots.length && !force) { var b = $('[data-a=close]', ov); if (!confirmInline(b, '✕ تاني')) { toast('عندك ' + shots.length + ' لسه مترفعوش — دوس ✕ تاني علشان تقفل من غير رفع'); return; } }
+      stop(); clearInterval(timer);
+      shots.forEach(function (s) { URL.revokeObjectURL(s.url); });
+      ov.remove(); document.body.style.overflow = '';
+    }
+
+    ov.addEventListener('click', function (e) {
+      var sb = e.target.closest('.cam-seg button');
+      if (sb) {
+        if (rec) return toast('وقّف التسجيل الأول', true);
+        var g = sb.parentNode.dataset.g, old = p[g]; p[g] = sb.dataset.v; camSave(p); seg();
+        if (old !== p[g] && (g !== 'mode' || p.audio)) start();
+        return;
+      }
+      var a = e.target.closest('[data-a]'); if (!a) return;
+      var act = a.dataset.a;
+      if (act === 'close') close();
+      else if (act === 'set') $('.cam-set', ov).hidden = !$('.cam-set', ov).hidden;
+      else if (act === 'flip') { if (rec) return; p.facing = p.facing === 'user' ? 'environment' : 'user'; camSave(p); seg(); start(); }
+      else if (act === 'torch') { var t = track(); torchOn = !torchOn; t.applyConstraints({ advanced: [{ torch: torchOn }] }).catch(function () { }); a.classList.toggle('on', torchOn); }
+      else if (act === 'shot') { if (p.mode === 'photo') photo(); else if (rec) rec.stop(); else recStart(); }
+      else if (act === 'up') {
+        if (!shots.length) return;
+        if (!S.cur) { toast('افتح الحالة الأول', true); return; }
+        queueUploads(shots.map(function (s) { return s.file; }), extra);
+        toast('بيترفع ' + shots.length + (shots.length > 2 && shots.length < 11 ? ' ملفات' : ' ملف'));
+        close(true);
+      }
+    });
+    $('[data-a=audio]', ov).onchange = function () { p.audio = this.checked; camSave(p); if (p.mode === 'video') start(); };
+    seg(); start();
   }
 
   function queueUploads(files, extra) {
