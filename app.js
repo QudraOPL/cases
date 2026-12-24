@@ -579,7 +579,9 @@
     body.innerHTML = (isStaff() ?
       '<label class="dropzone" id="dz"><input type="file" id="fi" multiple accept="image/*,video/*,application/pdf" hidden>' +
       '<div style="font-size:28px">⬆️</div><b>ارفع صور أو فيديوهات</b><div class="small">اسحب الملفات هنا أو دوس للاختيار — من الموبايل تقدر تصور على طول</div></label>' : '') +
+      (isStaff() && d.case.orgId ? '<label class="chk newvis"><input type="checkbox" id="nvis"' + (S.newMediaHidden ? '' : ' checked') + '> الملفات الجديدة اللي هترفعها تظهر للجهة (' + esc(d.case.orgName || orgName(d.case.orgId)) + ')</label>' : '') +
       '<div class="uploads" id="ups"></div><div class="dlall-bar" id="dab"></div><div id="mg"></div>';
+    if ($('#nvis')) $('#nvis').onchange = function () { S.newMediaHidden = !this.checked; };
     drawDlAll();
     if (isStaff()) {
       var dz = $('#dz');
@@ -601,8 +603,19 @@
     if (!list.length) { bar.innerHTML = ''; return; }
     if (dlAllBusy === S.cur.case.id) return; // keep the progress already showing
     var size = list.reduce(function (a, m) { return a + (Number(m.size) || 0); }, 0);
-    bar.innerHTML = '<button class="btn" id="dla">⬇ تحميل كل الصور والفيديوهات</button><span class="muted small">' + list.length + (list.length > 2 && list.length < 11 ? ' ملفات' : ' ملف') + (size ? ' · ' + fmtSize(size) : '') + ' — بينزلوا في ملف ZIP واحد</span>';
+    var ctl = orgVisCtl(), all = caseMedia(), nh = all.filter(function (m) { return m.orgVisible === false; }).length;
+    var visHtml = ctl ? '<span class="sep"></span><span class="small">للجهة: <b>' + (all.length - nh) + '</b> ظاهر · <b>' + nh + '</b> مخفي</span>' +
+      '<button class="btn sm" id="vsa"' + (nh ? '' : ' disabled') + '>👁 إظهار الكل</button><button class="btn sm" id="vha"' + (nh < all.length ? '' : ' disabled') + '>🚫 إخفاء الكل</button>' : '';
+    bar.innerHTML = '<button class="btn" id="dla">⬇ تحميل كل الصور والفيديوهات</button><span class="muted small">' + list.length + (list.length > 2 && list.length < 11 ? ' ملفات' : ' ملف') + (size ? ' · ' + fmtSize(size) : '') + ' — بينزلوا في ملف ZIP واحد</span>' + visHtml;
     $('#dla').onclick = downloadAllMedia;
+    if (ctl) [['#vsa', true], ['#vha', false]].forEach(function (x) {
+      $(x[0]).onclick = function () {
+        var b = this; if (!x[1] && !confirmInline(b, 'دوس تاني علشان تخفي الكل')) return;
+        b.disabled = true;
+        setMediaVis(caseMedia().map(function (m) { return m.id; }), x[1]).then(function () { toast(x[1] ? 'كل الصور والفيديوهات ظاهرة للجهة' : 'كل الصور والفيديوهات مخفية عن الجهة'); })
+          .catch(function (e) { b.disabled = false; toast(e.message, true); });
+      };
+    });
   }
   function loadJSZip() {
     if (window.JSZip) return Promise.resolve(window.JSZip);
@@ -660,10 +673,22 @@
   function caseMedia() { return ((S.cur && S.cur.media) || []).filter(function (m) { return !m.maintId; }); }
   function maintMedia(mid, stage) { return ((S.cur && S.cur.media) || []).filter(function (m) { return m.maintId === mid && (m.stage || 'in') === stage; }); }
 
+  // Photos/videos: staff choose which ones the case's organization sees
+  function orgVisCtl() { return isStaff() && S.cur && S.cur.case.orgId; }
+  function setMediaVis(ids, vis) {
+    return api('setMediaVisible', { ids: ids, visible: vis }).then(function () {
+      S.cur.media.forEach(function (m) { if (ids.indexOf(m.id) >= 0) m.orgVisible = vis; });
+      S.caseCache[S.cur.case.id] = S.cur;
+      drawMediaGrid();
+    });
+  }
+
   function mediaTile(m, stamp) {
     var isV = /^video\//.test(m.mime), isP = m.mime === 'application/pdf';
-    var th = S.thumbs[m.fileId];
-    return '<div class="mitem" data-id="' + esc(m.id) + '">' +
+    var th = S.thumbs[m.fileId], ctl = orgVisCtl(), hid = m.orgVisible === false;
+    return '<div class="mitem' + (ctl && hid ? ' mhid' : '') + '" data-id="' + esc(m.id) + '">' +
+      (ctl ? '<button type="button" class="mvis' + (hid ? ' off' : '') + '" data-vis="' + esc(m.id) + '" title="' + (hid ? 'مخفي عن الجهة · دوس علشان يظهر' : 'ظاهر للجهة · دوس علشان يتخفى') + '">' + (hid ? '🚫' : '👁') + '</button>' +
+        (hid ? '<span class="mhid-l">مخفي عن الجهة</span>' : '') : '') +
       (th ? '<img src="' + th + '" alt="">' : '<div class="ph">' + (isV ? '🎬' : isP ? '📄' : '🖼️') + '</div>') +
       (isV ? '<div class="play"><span>▶</span></div>' : '') +
       '<div class="cap">' + (stamp ? esc(fmtDT(m.at)) + (m.by ? ' · ' + esc(m.by) : '') : esc(m.name)) + '</div></div>';
@@ -672,6 +697,15 @@
   function bindTiles(el) {
     $$('.mitem', el).forEach(function (t) {
       t.onclick = function () { openViewer(S.cur.media.filter(function (m) { return m.id === t.dataset.id; })[0]); };
+    });
+    $$('[data-vis]', el).forEach(function (b) {
+      b.onclick = function (e) {
+        e.stopPropagation();
+        var m = S.cur.media.filter(function (x) { return x.id === b.dataset.vis; })[0]; if (!m) return;
+        b.disabled = true;
+        setMediaVis([m.id], m.orgVisible === false).then(function () { toast(m.orgVisible === false ? 'اتخفى عن الجهة' : 'بقى ظاهر للجهة'); })
+          .catch(function (er) { b.disabled = false; toast(er.message, true); });
+      };
     });
   }
 
@@ -817,7 +851,7 @@
     var caseId = S.cur.case.id;
     extra = extra || {};
     files.forEach(function (file) {
-      var u = { caseId: caseId, maintId: extra.maintId || '', stage: extra.stage || '', file: file, el: h('<div class="up"><div class="row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(file.name) +
+      var u = { caseId: caseId, maintId: extra.maintId || '', stage: extra.stage || '', file: file, orgVisible: !S.newMediaHidden, el: h('<div class="up"><div class="row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(file.name) +
         '</span><span class="muted st">في الانتظار · ' + fmtSize(file.size) + '</span></div><div class="bar"><i></i></div></div>') };
       uploading.push(u);
       var ups = u.maintId ? $('.mups[data-mid="' + u.maintId + '"][data-stage="' + u.stage + '"]') : $('#ups');
@@ -848,7 +882,7 @@
     var file = u.file, st = $('.st', u.el), bar = $('.bar i', u.el);
     var mime = file.type || 'application/octet-stream';
     st.textContent = 'بيترفع… 0%';
-    return api('uploadInit', { caseId: u.caseId, maintId: u.maintId || undefined, stage: u.stage || undefined, name: file.name, mime: mime, size: file.size }).then(function (r) {
+    return api('uploadInit', { caseId: u.caseId, orgVisible: u.orgVisible, maintId: u.maintId || undefined, stage: u.stage || undefined, name: file.name, mime: mime, size: file.size }).then(function (r) {
       var start = 0;
       function next() {
         var end = Math.min(file.size, start + CHUNK);
@@ -928,6 +962,7 @@
     if (!m) return;
     var v = h('<div class="viewer"><div class="vbar"><span class="nm">' + esc(m.name) + ' · ' + fmtSize(m.size) + '</span>' +
       '<a class="dl hidden" download="' + esc(m.name) + '">تحميل</a>' +
+      (orgVisCtl() ? '<button class="vis">' + (m.orgVisible === false ? '🚫 مخفي عن الجهة' : '👁 ظاهر للجهة') + '</button>' : '') +
       (isAdmin() ? '<button class="del">مسح</button>' : '') + '<button class="x">إغلاق ✕</button></div>' +
       '<div class="vbody"><div class="loading">بيتحمّل…<div class="bar"><i></i></div></div></div></div>');
     document.body.appendChild(v);
@@ -936,6 +971,11 @@
     function onKey(e) { if (e.key === 'Escape') close(); }
     document.addEventListener('keydown', onKey);
     $('.x', v).onclick = close;
+    if ($('.vis', v)) $('.vis', v).onclick = function () {
+      var b = this; b.disabled = true;
+      setMediaVis([m.id], m.orgVisible === false).then(function () { b.disabled = false; b.textContent = m.orgVisible === false ? '🚫 مخفي عن الجهة' : '👁 ظاهر للجهة'; })
+        .catch(function (e) { b.disabled = false; toast(e.message, true); });
+    };
     if (isAdmin()) $('.del', v).onclick = function () {
       if (!confirmInline(this, 'متأكد؟ دوس تاني للمسح')) return;
       api('deleteMedia', { id: m.id }).then(function () {
