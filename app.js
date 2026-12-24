@@ -962,6 +962,9 @@
     return next();
   }
 
+  // Names admins pick from when renaming a photo/video (they can still type another one)
+  var MEDIA_NAMES = ['first fitting sheet', 'assessment sheet', 'measurement sheet', 'follow up sheet', 'ready to go home sheet'];
+
   // Photo/video viewer. Arrow keys (and the ‹ › buttons, or a swipe on the phone) move to the next/previous item of the same gallery.
   function openViewer(m, list) {
     if (!m) return;
@@ -1028,11 +1031,19 @@
     }
     if ($('.ren', v)) $('.ren', v).onclick = function () {
       var x = cur(), dot = x.name.lastIndexOf('.'), base = dot > 0 ? x.name.slice(0, dot) : x.name;
-      var body = h('<div><label class="f"><span>الاسم الجديد</span><input class="i" name="nm"></label><p class="muted small">الامتداد (زي .jpg أو .mp4) بيفضل زي ما هو لوحده.</p></div>');
-      $('[name=nm]', body).value = base;
+      var stem = base.replace(/ \d+$/, ''), known = MEDIA_NAMES.indexOf(stem) >= 0;
+      var body = h('<div><label class="f"><span>الاسم الجديد</span><select class="i" name="pick">' +
+        MEDIA_NAMES.map(function (n) { return '<option value="' + esc(n) + '"' + (n === stem ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') +
+        '<option value="__other">✎ اسم تاني…</option></select></label>' +
+        '<label class="f" id="nmo" style="display:none"><span>اكتب الاسم</span><input class="i" name="nm"></label>' +
+        '<p class="muted small">الامتداد (زي .jpg أو .mp4) بيفضل زي ما هو لوحده. لو الاسم ده متاخد في نفس الحالة بيتزود جنبه رقم (2، 3…).</p></div>');
+      $('[name=nm]', body).value = known ? '' : base;
+      if (!known) $('[name=pick]', body).value = MEDIA_NAMES[0];
+      $('[name=pick]', body).onchange = function () { var o = this.value === '__other'; $('#nmo', body).style.display = o ? '' : 'none'; if (o) $('[name=nm]', body).focus(); };
       openModal('تغيير اسم الملف', body, [
         { label: 'حفظ', cls: 'primary', onClick: function () {
-          return api('renameMedia', { id: x.id, name: $('[name=nm]', body).value }).then(function (r) {
+          var pick = $('[name=pick]', body).value;
+          return api('renameMedia', { id: x.id, name: pick === '__other' ? $('[name=nm]', body).value : pick }).then(function (r) {
             S.cur.media.forEach(function (y) { if (y.id === x.id) y.name = r.name; });
             x.name = r.name; bar(); $('.dl', v).setAttribute('download', r.name);
             drawMediaGrid(); toast('اتغير الاسم ✓');
@@ -1040,7 +1051,7 @@
         } },
         { label: 'إلغاء' }
       ]);
-      setTimeout(function () { var i = $('[name=nm]', body); i.focus(); i.select(); }, 50);
+      setTimeout(function () { $('[name=pick]', body).focus(); }, 50);
     };
     if ($('.vis', v)) $('.vis', v).onclick = function () {
       var b = this, x = cur(); b.disabled = true;
