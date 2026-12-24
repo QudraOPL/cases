@@ -558,12 +558,12 @@
       (can('edit') ? '<div class="row"><select class="i" id="ns" style="width:auto">' + S.statuses.map(function (s) {
         return '<option value="' + esc(s) + '"' + (s === c.status ? ' selected' : '') + '>' + esc(s) + '</option>';
       }).join('') + '</select><input class="i" id="nn" placeholder="ملاحظة (اختياري)" style="flex:1;min-width:180px"><button class="btn primary" id="ss">تحديث الحالة</button></div>' : '') +
-      '</div><div id="vcard"></div><div class="two-col"><div class="card"><h2>بيانات العميل</h2><div class="grid2">' + info.map(function (r) {
+      '</div><div id="vcard"></div><div class="two-col' + (isStaff() ? '' : ' one') + '"><div class="card"><h2>بيانات العميل</h2><div class="grid2">' + info.map(function (r) {
         return '<div><div class="muted small">' + r[0] + '</div><div' + (r[2] ? ' class="ltr" style="text-align:start"' : '') + '>' + (esc(r[1]) || '—') + '</div></div>';
       }).join('') + '</div>' + (c.notes ? '<div style="margin-top:14px"><div class="muted small">ملاحظات</div><div style="white-space:pre-wrap">' + esc(c.notes) + '</div></div>' : '') +
-      '</div><div class="card"><h2>سجل الحالة</h2><ul class="log">' + d.log.map(function (l) {
+      '</div>' + (isStaff() ? '<div class="card"><h2>سجل الحالة</h2><ul class="log">' + (d.log || []).map(function (l) {
         return '<li>' + chip(l.status) + '<div style="flex:1">' + (l.note ? esc(l.note) : '') + '<div class="when">' + esc(fmtDT(l.at)) + (l.by ? ' · ' + esc(l.by) : '') + '</div></div></li>';
-      }).join('') + '</ul></div></div>';
+      }).join('') + '</ul></div>' : '') + '</div>';
     $('#vcard').appendChild(visitsCard(c));
     if (can('edit')) $('#ss').onclick = function () {
       var btn = this; btn.disabled = true;
