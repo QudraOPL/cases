@@ -276,6 +276,9 @@ ol.visits .gap { color: var(--muted); font-size: 12px; }
 
 /* follow-up attendance */
 .vdate.att-row { grid-template-columns: 90px 1fr auto; }
+.vdate { grid-template-columns: 90px 1fr auto; }
+.vadd { margin-top: 4px; }
+.attb.vdel { padding-inline: 8px; }
 .att-btns { display: flex; gap: 4px; }
 .attb { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; color: var(--muted); white-space: nowrap; }
 .attb.came.on { background: #d9fbf5; border-color: #00b89c; color: #007a68; font-weight: 600; }

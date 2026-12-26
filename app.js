@@ -515,30 +515,44 @@
       }).catch(function (e) { saving = false; toast(e.message, true); if (btn) btn.disabled = false; });
     }
     VISIT_KINDS.forEach(function (k) {
-      var col = h('<div><label class="f vcount"><span>عدد ' + k[1] + '</span><input class="i ltr" type="number" min="0" max="50" inputmode="numeric" value="' + v[k[0]].length + '"></label><div class="vdates"></div></div>');
-      var dates = $('.vdates', col), cnt = $('input', col);
+      // rows are added one at a time with "+", so existing dates and attendance are never touched
+      var col = h('<div><div class="vhead">' + k[1] + ' <span class="chip vn"></span></div><div class="vdates"></div>' +
+        '<button type="button" class="btn sm vadd">+ ' + k[2] + '</button></div>');
+      var dates = $('.vdates', col), list = v[k[0]];
       function draw() {
-        var n = Math.max(0, Math.min(50, parseInt(cnt.value, 10) || 0));
-        while (v[k[0]].length < n) v[k[0]].push({ date: '', status: '' });
-        v[k[0]].length = n;
-        dates.innerHTML = v[k[0]].map(function (it, i) {
+        $('.vn', col).textContent = list.length;
+        dates.innerHTML = list.length ? list.map(function (it, i) {
           return '<div class="vdate' + (k[3] ? ' att-row' : '') + '"><span>' + k[2] + ' ' + (i + 1) + '</span>' +
             '<input class="i" type="date" data-i="' + i + '" value="' + esc(it.date) + '">' +
-            (k[3] ? '<div class="att-btns"><button type="button" class="attb came' + (it.status === 'came' ? ' on' : '') + '" data-i="' + i + '" data-s="came">✓ جت</button>' +
-              '<button type="button" class="attb missed' + (it.status === 'missed' ? ' on' : '') + '" data-i="' + i + '" data-s="missed">✗ مجتش</button></div>' : '') +
+            '<div class="att-btns">' + (k[3] ? '<button type="button" class="attb came' + (it.status === 'came' ? ' on' : '') + '" data-i="' + i + '" data-s="came">✓ جت</button>' +
+              '<button type="button" class="attb missed' + (it.status === 'missed' ? ' on' : '') + '" data-i="' + i + '" data-s="missed">✗ مجتش</button>' : '') +
+            '<button type="button" class="attb vdel" data-i="' + i + '" title="امسح ' + k[2] + ' ' + (i + 1) + '">🗑</button></div>' +
             '</div>';
-        }).join('');
-        $$('input', dates).forEach(function (inp) { inp.onchange = function () { v[k[0]][+inp.dataset.i].date = inp.value; }; });
-        $$('.attb', dates).forEach(function (b) {
+        }).join('') : '<div class="muted small" style="margin-bottom:8px">لسه مفيش</div>';
+        $$('input', dates).forEach(function (inp) { inp.onchange = function () { list[+inp.dataset.i].date = inp.value; }; });
+        $$('.attb.came, .attb.missed', dates).forEach(function (b) {
           b.onclick = function () {
-            var it = v[k[0]][+b.dataset.i];
+            var it = list[+b.dataset.i];
             it.status = it.status === b.dataset.s ? '' : b.dataset.s; // pressing the active one again clears it
             draw();
             save(it.status === 'came' ? 'اتسجل إن الحالة جت' : it.status === 'missed' ? 'اتسجل إن الحالة مجتش' : 'اتشال التسجيل');
           };
         });
+        $$('.vdel', dates).forEach(function (b) {
+          b.onclick = function () {
+            var i = +b.dataset.i, it = list[i];
+            if ((it.date || it.status) && !confirmInline(b, 'متأكد؟')) return;
+            list.splice(i, 1); draw();
+            if (it.date || it.status) save('اتمسحت ال' + k[2]);
+          };
+        });
       }
-      cnt.oninput = draw; draw();
+      $('.vadd', col).onclick = function () {
+        if (list.length >= 50) return;
+        list.push({ date: '', status: '' }); draw();
+        var last = $$('input[type=date]', dates).pop(); if (last) last.focus();
+      };
+      draw();
       grid.appendChild(col);
     });
     var bar = h('<div class="row" style="margin-top:14px"><button class="btn primary">حفظ المواعيد</button><span class="muted small">الجهة بتشوف المواعيد والحضور عشان تعرف التأخير من فين</span></div>');
