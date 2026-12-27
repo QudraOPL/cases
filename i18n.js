@@ -227,6 +227,7 @@
     [/^مقدرتش أفتح الكاميرا \((.*)\)\.$/, function (m) { return "Couldn't open the camera (" + m[1] + ').'; }],
     [/^💾 احفظ على الموبايل \((\d+)\)$/, function (m) { return '💾 Save to phone (' + m[1] + ')'; }],
     [/^امسح (بروفة|متابعة) (\d+)$/, function (m) { return 'Delete ' + (m[1] === 'بروفة' ? 'fitting' : 'follow-up') + ' ' + m[2]; }],
+    [/^اترجع ✓ — رقمه كان اتاخد لحالة تانية، فبقى (.*)$/, function (m) { return 'Restored ✓ — its number was taken by another case, so it is now ' + m[1]; }],
     [/^السبب: (.*)$/, function (m) { return 'Reason: ' + m[1]; }],
     [/^الملفات الجديدة اللي هترفعها تظهر للجهة \((.*)\)$/, function (m) { return 'New files you upload are visible to the organization (' + m[1] + ')'; }],
     [/^(\d+) ملفا?ت?( · (.*))? — بينزلوا في ملف ZIP واحد$/, function (m) { return m[1] + ' files' + (m[2] ? ' · ' + m[3] : '') + ' — downloaded as one ZIP file'; }],

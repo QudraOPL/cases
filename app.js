@@ -2364,6 +2364,7 @@
           api('restoreTrash', { id: t.id }).then(function (res) {
             S.cases = null; S.caseCache = {}; S.cur = null;
             if (res.lostFiles) toast('اترجع، بس ' + res.lostFiles + ' ملف كانوا اتمسحوا من Drive نهائي', true);
+            else if (res.renumbered && res.renumbered.length) toast('اترجع ✓ — رقمه كان اتاخد لحالة تانية، فبقى ' + res.renumbered.join('، '), true);
             else toast('اترجع ✓');
             if (t.kind === 'org' || t.kind === 'user') api('me').then(function (d) { S.orgs = d.orgs; }).catch(function () { /* ignore */ });
             viewTrash();
