@@ -92,6 +92,7 @@
     'اللي بيترفع على البورتال': 'What goes to the portal', 'نسخة مضغوطة': 'Compressed copy', 'نفس الجودة': 'Same quality', 'احفظ نسخة بالجودة الكاملة على الموبايل': 'Save a full-quality copy on the phone',
     'اترفعوا على البورتال، بس ماتحفظوش على الموبايل — دوس «💾 احفظ على الموبايل» تاني أو ✕ للقفل': 'Uploaded to the portal but not saved on the phone — tap «💾 Save to phone» again or ✕ to close',
     '+ بروفة': '+ Fitting', '+ متابعة': '+ Follow-up', 'اتمسحت البروفة': 'Fitting deleted', 'اتمسحت المتابعة': 'Follow-up deleted',
+    'المهندس المسؤول': 'Responsible engineer', 'اكتب اسم المهندس': "Type the engineer's name",
     'رفض التوصيف': 'Reject specification', 'صلاحيات الموظف': 'Staff permissions', 'تعديل الحالات والنماذج': 'Edit cases & forms', 'الصور والفيديوهات': 'Photos & videos', 'المسح': 'Deleting',
     'يعمل حالات ويعدّل بياناتها ومرحلتها والمتابعات والصيانة، ويعمل ويعدّل النماذج. من غيرها: يشوف الحالات بس من غير النماذج': 'Creates cases, edits their data, stage, visits and maintenance, and creates/edits forms. Without it: sees the cases only, without the forms',
     'يرفع صور وفيديوهات، ويغيّر أساميها، ويحدد اللي يظهر للجهة': 'Uploads photos & videos, renames them and chooses what the organization sees',

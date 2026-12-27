@@ -120,9 +120,9 @@
   }
 
   function applyMe(d) {
-    S.user = d.user; S.statuses = d.statuses; S.orgs = d.orgs;
+    S.user = d.user; S.statuses = d.statuses; S.orgs = d.orgs; S.engineers = d.engineers || S.engineers || [];
     startLive();
-    store.set('qudra_me', JSON.stringify({ user: d.user, statuses: d.statuses, orgs: d.orgs }));
+    store.set('qudra_me', JSON.stringify({ user: d.user, statuses: d.statuses, orgs: d.orgs, engineers: S.engineers }));
     if (!S.cases) {
       try { S.cases = JSON.parse(store.get('qudra_cases_' + d.user.id) || 'null'); } catch (e) { S.cases = null; }
     }
@@ -354,6 +354,7 @@
             '<div class="top">' + folderSvg() + '<div style="flex:1;min-width:0"><div class="nm">' + esc(c.name) + '</div><div class="fno">' + esc(c.fileNo) + '</div></div></div>' +
             '<div class="meta">' + (c.orgName ? '<span class="chip org">' + esc(c.orgName) + '</span>' : '') +
             (c.prosthesisType ? '<span>' + esc(c.prosthesisType) + '</span>' : '') + '</div>' +
+            (c.engineer ? '<div class="meta small">👷 ' + esc(c.engineer) + '</div>' : '') +
             visitsMeta(c) +
             '<div class="meta small">آخر تحديث: ' + esc(fmtDT(c.updatedAt)) + '</div></div>';
         }).join('') : '<div class="bempty">—</div>') + '</div></div>';
@@ -402,14 +403,21 @@
       '<div class="grid2"><label class="f"><span>الجهة</span><select class="i" name="orgId">' + orgOpts + '</select></label>' +
       '<label class="f"><span>نوع الطرف</span><select class="i" name="prosthesisType"><option value="">—</option>' +
       PROSTHESIS.concat(c.prosthesisType && PROSTHESIS.indexOf(c.prosthesisType) < 0 ? [c.prosthesisType] : []).map(function (p) { return '<option value="' + esc(p) + '">' + esc(p) + '</option>'; }).join('') + '</select></label></div>' +
+      '<label class="f"><span>المهندس المسؤول</span><select class="i" name="engSel"><option value="">—</option>' +
+      (S.engineers || []).concat(c.engineer && (S.engineers || []).indexOf(c.engineer) < 0 ? [c.engineer] : []).map(function (e) { return '<option value="' + esc(e) + '">' + esc(e) + '</option>'; }).join('') +
+      '<option value="__other">✎ اسم تاني…</option></select><input class="i" name="engOther" placeholder="اكتب اسم المهندس" style="display:none;margin-top:6px"></label>' +
       (c.id ? '' : '<label class="f"><span>الحالة</span><select class="i" name="status">' + S.statuses.map(function (s) { return '<option value="' + esc(s) + '">' + esc(s) + '</option>'; }).join('') + '</select></label>') +
       '<label class="f"><span>ملاحظات</span><textarea class="i" name="notes"></textarea></label></div>');
     ['name', 'phone', 'nationalId', 'guardian', 'orgId', 'prosthesisType', 'notes'].forEach(function (k) { if (c[k] != null) $('[name=' + k + ']', body).value = c[k]; });
+    var engSel = $('[name=engSel]', body), engOther = $('[name=engOther]', body);
+    engSel.value = c.engineer || '';
+    engSel.onchange = function () { engOther.style.display = engSel.value === '__other' ? '' : 'none'; if (engSel.value === '__other') engOther.focus(); };
     openModal(c.id ? 'تعديل بيانات الحالة' : 'حالة جديدة', body, [
       {
         label: c.id ? 'حفظ' : 'تسجيل الحالة', cls: 'primary', onClick: function () {
           var f = { id: c.id };
-          $$('[name]', body).forEach(function (i) { f[i.name] = i.value; });
+          $$('[name]', body).forEach(function (i) { if (i.name !== 'engSel' && i.name !== 'engOther') f[i.name] = i.value; });
+          f.engineer = engSel.value === '__other' ? engOther.value.trim() : engSel.value;
           return api('saveCase', { case: f }).then(function (d) {
             S.cur = d; S.caseCache[d.case.id] = d; S.cases = null;
             toast(c.id ? 'اتحفظ' : 'اتسجلت الحالة واتعملها فولدر ' + d.case.fileNo);
@@ -607,7 +615,7 @@
   function drawStatus(body) {
     var d = S.cur, c = d.case, ci = statusIdx(c.status);
     var info = [['رقم الملف', c.fileNo, 1], ['رقم التليفون', c.phone, 1], ['الرقم القومي', c.nationalId, 1], ['ولي الأمر', c.guardian],
-      ['الجهة', c.orgName || 'بدون جهة'], ['نوع الطرف', c.prosthesisType], ['تاريخ التسجيل', fmtDT(c.createdAt)]];
+      ['الجهة', c.orgName || 'بدون جهة'], ['نوع الطرف', c.prosthesisType], ['المهندس المسؤول', c.engineer], ['تاريخ التسجيل', fmtDT(c.createdAt)]];
     body.innerHTML =
       '<div class="card" style="margin-bottom:16px"><div class="status-track">' + S.statuses.map(function (s, i) {
         return '<div class="st ' + (i < ci ? 'done' : i === ci ? 'cur' : '') + '"><span class="dot"></span>' + esc(s) + '</div>';
