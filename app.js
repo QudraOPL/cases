@@ -473,7 +473,7 @@
 
   function daysText(n) { return n === 1 ? 'يوم' : n === 2 ? 'يومين' : n >= 3 && n <= 10 ? n + ' أيام' : n + ' يوم'; }
 
-  var ATT = { came: '<span class="att came">✓ جت</span>', missed: '<span class="att missed">✗ مجتش</span>' };
+  var ATT = { came: '<span class="att came">✓ حضر</span>', missed: '<span class="att missed">✗ لم يحضر</span>' };
 
   function visitList(items, one) {
     if (!items.length) return '<div class="muted small">لسه مفيش</div>';
@@ -524,8 +524,8 @@
         dates.innerHTML = list.length ? list.map(function (it, i) {
           return '<div class="vdate' + (k[3] ? ' att-row' : '') + '"><span>' + k[2] + ' ' + (i + 1) + '</span>' +
             '<input class="i" type="date" data-i="' + i + '" value="' + esc(it.date) + '">' +
-            '<div class="att-btns">' + (k[3] ? '<button type="button" class="attb came' + (it.status === 'came' ? ' on' : '') + '" data-i="' + i + '" data-s="came">✓ جت</button>' +
-              '<button type="button" class="attb missed' + (it.status === 'missed' ? ' on' : '') + '" data-i="' + i + '" data-s="missed">✗ مجتش</button>' : '') +
+            '<div class="att-btns">' + (k[3] ? '<button type="button" class="attb came' + (it.status === 'came' ? ' on' : '') + '" data-i="' + i + '" data-s="came">✓ حضر</button>' +
+              '<button type="button" class="attb missed' + (it.status === 'missed' ? ' on' : '') + '" data-i="' + i + '" data-s="missed">✗ لم يحضر</button>' : '') +
             '<button type="button" class="attb vdel" data-i="' + i + '" title="امسح ' + k[2] + ' ' + (i + 1) + '">🗑</button></div>' +
             '</div>';
         }).join('') : '<div class="muted small" style="margin-bottom:8px">لسه مفيش</div>';
@@ -535,7 +535,7 @@
             var it = list[+b.dataset.i];
             it.status = it.status === b.dataset.s ? '' : b.dataset.s; // pressing the active one again clears it
             draw();
-            save(it.status === 'came' ? 'اتسجل إن الحالة جت' : it.status === 'missed' ? 'اتسجل إن الحالة مجتش' : 'اتشال التسجيل');
+            save(it.status === 'came' ? 'اتسجل إن الحالة حضرت' : it.status === 'missed' ? 'اتسجل إن الحالة لم تحضر' : 'اتشال التسجيل');
           };
         });
         $$('.vdel', dates).forEach(function (b) {

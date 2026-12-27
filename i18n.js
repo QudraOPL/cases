@@ -24,8 +24,8 @@
     // ---- statuses & visits
     'تقييم': 'Assessment', 'قياس': 'Measurement', 'تصنيع': 'Manufacturing', 'بروفة': 'Fitting', 'تسليم': 'Delivery', 'متابعة': 'Follow-up',
     'البروفات': 'Fittings', 'المتابعات': 'Follow-ups', 'البروفات والمتابعات': 'Fittings & follow-ups',
-    '✓ جت': '✓ Attended', '✗ مجتش': '✗ Missed', 'لسه متحددش': 'Not set yet', 'حفظ المواعيد': 'Save dates', 'اتحفظت المواعيد': 'Dates saved',
-    'اتسجل إن الحالة جت': 'Marked as attended', 'اتسجل إن الحالة مجتش': 'Marked as missed', 'اتشال التسجيل': 'Attendance cleared',
+    '✓ حضر': '✓ Attended', '✗ لم يحضر': '✗ Missed', 'لسه متحددش': 'Not set yet', 'حفظ المواعيد': 'Save dates', 'اتحفظت المواعيد': 'Dates saved',
+    'اتسجل إن الحالة حضرت': 'Marked as attended', 'اتسجل إن الحالة لم تحضر': 'Marked as missed', 'اتشال التسجيل': 'Attendance cleared',
     'الجهة بتشوف المواعيد والحضور عشان تعرف التأخير من فين': 'The organization sees the dates and attendance, so it can tell where delays come from',
     // ---- cases list / case page
     'حالة جديدة': 'New case', '+ حالة جديدة': '+ New case', 'كل الجهات': 'All organizations', 'بدون جهة': 'No organization', 'الكل': 'All',
