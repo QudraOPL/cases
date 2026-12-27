@@ -121,6 +121,7 @@
 
   function applyMe(d) {
     S.user = d.user; S.statuses = d.statuses; S.orgs = d.orgs;
+    startLive();
     store.set('qudra_me', JSON.stringify({ user: d.user, statuses: d.statuses, orgs: d.orgs }));
     if (!S.cases) {
       try { S.cases = JSON.parse(store.get('qudra_cases_' + d.user.id) || 'null'); } catch (e) { S.cases = null; }
@@ -174,6 +175,7 @@
   }
 
   function logoutLocal() {
+    stopLive();
     if (S.user) store.del('qudra_cases_' + S.user.id);
     store.del('qudra_token'); store.del('qudra_me');
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ }
@@ -229,6 +231,47 @@
     if (p0 === 'account') return viewAccount();
     if (p0 === 'trash' && S.user.isOwner) return viewTrash();
     return viewCases();
+  }
+
+  /* ======================= live updates =======================
+     The server keeps a "last change" stamp. Every 10 seconds we ask for it; when someone else changed
+     something we quietly reload the screen that is open. We wait while the user is typing, has a window
+     open, is uploading, or is on a page they are editing (forms, specs, settings, account). */
+
+  var LIVE = null;
+  function startLive() { if (!LIVE) LIVE = setInterval(liveTick, 10000); }
+  function stopLive() { clearInterval(LIVE); LIVE = null; S.stamp = null; }
+  function liveBusy() {
+    var a = document.activeElement;
+    if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'q') return true;
+    if ($('.modal-bg') || $('.cam') || uploading.length) return true;
+    var p = (location.hash || '#/cases').replace(/^#\/?/, '').split('/');
+    if (p[0] === 'case' && (p[2] === 'doc' || p[2] === 'new')) return true;
+    if (p[0] === 'spec' && (p[1] === 'new' || p[2] === 'edit')) return true;
+    return ['settings', 'account'].indexOf(p[0]) >= 0;
+  }
+  function liveTick() {
+    if (!S.token || !S.user || document.hidden) return;
+    api('stamp').then(function (d) {
+      if (S.stamp == null) { S.stamp = d.stamp; return; }
+      if (d.stamp === S.stamp || liveBusy()) return;
+      S.stamp = d.stamp;
+      var p = (location.hash || '#/cases').replace(/^#\/?/, '').split('/');
+      if (p[0] === 'case' && p[1]) {
+        var id = p[1];
+        return api('getCase', { id: id }).then(function (c) {
+          S.caseCache[id] = c;
+          if (location.hash.indexOf('#/case/' + id) !== 0 || liveBusy()) return;
+          if (S.cur && JSON.stringify(S.cur) === JSON.stringify(c)) return;
+          S.cur = c; refreshCaseParts();
+        });
+      }
+      if (p[0] === '' || p[0] === 'cases') {
+        return api('listCases').then(function (c) { setCases(c); if (!liveBusy()) drawList(); });
+      }
+      var y = window.scrollY; route();
+      setTimeout(function () { window.scrollTo(0, y); }, 900);
+    }).catch(function () { /* offline for a moment: try again next time */ });
   }
 
   /* ======================= modal ======================= */
