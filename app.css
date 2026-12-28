@@ -490,3 +490,5 @@ main.board-wide { max-width: 1600px; }
 .pick { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line, #dfe5ee); border-radius: 10px; cursor: pointer; }
 .pick.on { border-color: var(--teal, #00b8a3); background: rgba(0, 184, 163, .07); }
 .pick input { margin: 0; }
+.qfill { max-width: 820px; margin: 0 auto 14px; display: grid; gap: 8px; }
+.qfill .btn { justify-self: start; }

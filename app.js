@@ -2137,7 +2137,7 @@
         $('#ql').innerHTML = !list.length ? '<div class="empty">لسه مفيش عروض أسعار</div>' : !rows.length ? '<div class="empty">مفيش نتايج</div>' :
           '<div class="spec-list">' + rows.map(function (x) {
             return '<div class="card spec-row" data-id="' + esc(x.id) + '"><span class="sic">💰</span><div class="t"><b>' + esc(x.clientName) + '</b> <span class="ltr muted small">' + esc(x.number) + '</span>' +
-              '<div class="muted small">' + esc(x.beneficiary) + ' · <b>' + F.fmtMoney(x.total) + ' جنيه</b> · <span class="ltr">' + esc(F.fmtDate(x.date)) + '</span></div>' +
+              '<div class="muted small">' + (x.total ? esc(x.beneficiary) + ' · <b>' + F.fmtMoney(x.total) + ' جنيه</b>' : '<span class="spill sp-pending">لسه المبلغ متكتبش</span>') + ' · <span class="ltr">' + esc(F.fmtDate(x.date)) + '</span></div>' +
               (isAdmin() ? '<div class="sby small">👥 ' + (x.assigneeNames.length ? esc(x.assigneeNames.join('، ')) : '<span class="muted">مش متبعت لحد</span>') + '</div>' : '') + '</div></div>';
           }).join('') + '</div>';
         $$('#ql .spec-row').forEach(function (el) { el.onclick = function () { location.hash = '#/quote/' + el.dataset.id; }; });
@@ -2153,15 +2153,32 @@
       var A = isAdmin(), vals = quoteValues(q);
       main.innerHTML =
         '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button><div class="t"><h1>عرض سعر · ' + esc(q.clientName) + ' <span class="ltr muted" style="font-size:16px">' + esc(q.number) + '</span></h1>' +
-        '<div class="fno">' + esc(q.beneficiary) + ' · <b>' + F.fmtMoney(q.total) + ' جنيه</b> · <span class="ltr">' + esc(F.fmtDate(q.date)) + '</span></div>' +
-        (A ? '<div class="sby">👥 بيشوفه: <b>' + (q.assigneeNames.length ? esc(q.assigneeNames.join('، ')) : 'محدش غيرك') + '</b></div>' : '') + '</div></div>' +
+        '<div class="fno">' + (q.total ? esc(q.beneficiary) + ' · <b>' + F.fmtMoney(q.total) + ' جنيه</b>' : 'لسه المبلغ والجهة متكتبوش') + ' · <span class="ltr">' + esc(F.fmtDate(q.date)) + '</span></div>' +
+        (A ? '<div class="sby">👥 بيشوفه: <b>' + (q.assigneeNames.length ? esc(q.assigneeNames.join('، ')) : 'محدش غيرك') + '</b>' + (q.filledBy ? ' · ✎ المبلغ كتبه: <b>' + esc(q.filledBy) + '</b>' : '') + '</div>' : '') + '</div></div>' +
         '<div class="actions-bar spec-actions">' + (A ? '<button class="btn primary" id="qed">✎ تعديل</button>' : '') +
         '<button class="btn' + (A ? '' : ' primary') + '" id="qpr">طباعة</button><button class="btn" id="qpdf">تحميل PDF</button>' +
         (A && q.specId ? '<a class="btn" href="#/spec/' + esc(q.specId) + '">📐 التوصيف</a>' : '') +
         (A ? '<button class="btn danger" id="qdel">مسح</button>' : '') + '</div>' +
-        (A ? '' : '<div class="sbanner lock">🔒 عرض السعر ده للعرض والطباعة بس. المبلغ والجهة والشروط بيحددها الأدمن.</div>') +
+        (A ? '' : '<div class="card qfill"><b>اكتب المبلغ والجهة</b><div class="muted small">المكونات والشروط بيحددها الأدمن.</div>' +
+          '<div class="grid2"><label class="f"><span>الجهة المستفيدة</span><input class="i" id="qfb" list="qforgs" value="' + esc(q.beneficiary) + '"><datalist id="qforgs">' + (S.orgs || []).map(function (o) { return '<option value="' + esc(o.name) + '">'; }).join('') + '</datalist></label>' +
+          '<label class="f"><span>إجمالي المبلغ (جنيه)</span><input class="i ltr" id="qft" inputmode="decimal" value="' + esc(q.total || '') + '"></label></div>' +
+          '<button class="btn primary" id="qfs">حفظ</button></div>') +
         '<div class="preview-box" id="qpv" style="max-width:820px;margin:0 auto"></div>';
       function draw() { drawQuotePv('#qpv', vals); }
+      if (!A) {
+        var tt;
+        var sync = function () {
+          var n = Number(String($('#qft').value).replace(/[,\s]/g, '')) || 0;
+          vals.beneficiary = $('#qfb').value; vals.totalText = n ? F.fmtMoney(n) + ' جنيه' : '';
+          clearTimeout(tt); tt = setTimeout(draw, 80);
+        };
+        $('#qfb').oninput = sync; $('#qft').oninput = sync;
+        $('#qfs').onclick = function () {
+          var b = this; b.disabled = true;
+          api('fillQuote', { id: q.id, beneficiary: $('#qfb').value, total: $('#qft').value }).then(function () { toast('اتحفظ ✓'); viewQuote(q.id); })
+            .catch(function (e) { toast(e.message, true); b.disabled = false; });
+        };
+      }
       draw(); window.onresize = draw;
       $('#bk').onclick = function () { location.hash = '#/quotes'; };
       $('#qpr').onclick = function () { printForm('quote', vals); };
@@ -2199,6 +2216,7 @@
         '<div class="actions-bar"><button class="btn primary" id="qsv">حفظ</button></div></div>' +
         '<div class="editor"><div class="card panel" id="qfp">' +
         '<fieldset><legend>عرض السعر</legend>' +
+        '<p class="muted small" style="margin:0 0 6px">الجهة والمبلغ اختياري: لو سبتهم فاضيين، الموظف اللي هتختاره تحت هو اللي يكتبهم.</p>' +
         '<label class="f"><span>الجهة المستفيدة</span><input class="i" data-k="beneficiary" list="qorgs" value="' + esc(q.beneficiary) + '"><datalist id="qorgs">' + orgs.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist></label>' +
         '<div class="grid2"><label class="f"><span>إجمالي المبلغ (جنيه)</span><input class="i ltr" data-k="total" inputmode="decimal" value="' + esc(q.total) + '"></label>' +
         '<label class="f"><span>التاريخ</span><input class="i" type="date" data-k="date" value="' + esc(q.date) + '"></label></div></fieldset>' +
