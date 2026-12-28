@@ -246,11 +246,19 @@
      open, is uploading, or is on a page they are editing (forms, specs, settings, account). */
 
   var LIVE = null;
-  function startLive() { if (!LIVE) LIVE = setInterval(liveTick, 10000); }
+  // Every 6 seconds, and right away when the tab/app comes back to the screen
+  var lastTyped = 0;
+  document.addEventListener('input', function () { lastTyped = Date.now(); }, true);
+  document.addEventListener('keydown', function () { lastTyped = Date.now(); }, true);
+  function liveNow() { if (LIVE && !document.hidden) liveTick(); }
+  document.addEventListener('visibilitychange', liveNow);
+  window.addEventListener('focus', liveNow);
+  function startLive() { if (!LIVE) LIVE = setInterval(liveTick, 6000); }
   function stopLive() { clearInterval(LIVE); LIVE = null; S.stamp = null; }
   function liveBusy() {
+    // only while the user is actually typing (a field that just has focus, e.g. after picking a date, doesn't block updates)
     var a = document.activeElement;
-    if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'q') return true;
+    if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'q' && Date.now() - lastTyped < 15000) return true;
     if ($('.modal-bg') || $('.cam') || uploading.length) return true;
     var p = (location.hash || '#/cases').replace(/^#\/?/, '').split('/');
     if (p[0] === 'case' && (p[2] === 'doc' || p[2] === 'new')) return true;
@@ -258,8 +266,10 @@
     if (p[0] === 'quote' && (p[1] === 'new' || p[2] === 'edit')) return true;
     return ['settings', 'account'].indexOf(p[0]) >= 0;
   }
+  var liveRunning = false;
   function liveTick() {
-    if (!S.token || !S.user || document.hidden) return;
+    if (!S.token || !S.user || document.hidden || liveRunning) return;
+    liveRunning = true; setTimeout(function () { liveRunning = false; }, 4000);
     api('stamp').then(function (d) {
       if (S.stamp == null) { S.stamp = d.stamp; return; }
       if (d.stamp === S.stamp || liveBusy()) return;
