@@ -2603,11 +2603,18 @@
 
   function viewTrash() {
     var main = shell('trash');
-    main.innerHTML = '<div class="row"><h1>المحذوفات</h1></div>' +
+    main.innerHTML = '<div class="row"><h1>المحذوفات</h1><span class="spacer"></span><button class="btn danger" id="tall" style="display:none">🗑 مسح الكل نهائي</button></div>' +
       '<p class="muted">أي حاجة بتتمسح من الأبلكيشن بتيجي هنا، وإنت بس اللي شايف الصفحة دي. الصور والفيديوهات والنماذج بتفضل في سلة Drive لمدة 30 يوم بس، فرجّعها قبل كده.</p>' +
       '<div id="tl"><div class="spinner"></div></div>';
     api('listTrash').then(function (items) {
       if (!items.length) { $('#tl').innerHTML = '<div class="empty">المحذوفات فاضية</div>'; return; }
+      var all = $('#tall'); all.style.display = ''; all.textContent = '🗑 مسح الكل نهائي (' + items.length + ')';
+      all.onclick = function () {
+        openModal('مسح كل المحذوفات نهائي', '<p>هيتمسح <b>' + items.length + '</b> عنصر من المحذوفات، ومش هتقدر ترجّع أي حاجة فيهم تاني. متأكد؟</p>', [
+          { label: 'أيوه امسح الكل نهائي', cls: 'danger', onClick: function () { return api('emptyTrash').then(function (r) { toast('اتمسح ' + r.removed + ' عنصر نهائي'); viewTrash(); }); } },
+          { label: 'إلغاء' }
+        ]);
+      };
       $('#tl').innerHTML = '<div class="doc-list">' + items.map(function (t) {
         var days = Math.floor((Date.now() - new Date(t.at)) / 86400000);
         var warn = (t.kind === 'case' || t.kind === 'media' || t.kind === 'doc' || t.kind === 'maint') && days >= 23
