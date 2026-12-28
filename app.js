@@ -120,7 +120,7 @@
   }
 
   function applyMe(d) {
-    S.user = d.user; S.statuses = d.statuses; S.orgs = d.orgs; S.engineers = d.engineers || S.engineers || []; S.quotes = d.quotes || 0;
+    S.user = d.user; S.statuses = d.statuses; S.orgs = d.orgs; S.engineers = d.engineers || S.engineers || []; S.quotes = d.quotes || 0; S.notifs = d.notifs || 0; drawBell();
     startLive();
     store.set('qudra_me', JSON.stringify({ user: d.user, statuses: d.statuses, orgs: d.orgs, engineers: S.engineers }));
     if (!S.cases) {
@@ -176,6 +176,7 @@
 
   function logoutLocal() {
     stopLive();
+    closeBell(); var nb = $('#nbell'); if (nb) nb.remove();
     if (S.user) store.del('qudra_cases_' + S.user.id);
     store.del('qudra_token'); store.del('qudra_me');
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ }
@@ -204,7 +205,39 @@
       '<nav>' + nav.map(function (n) { return '<a href="' + n[1] + '"' + (n[0] === active ? ' class="on"' : '') + '>' + n[2] + '</a>'; }).join('') + '</nav>' +
       '<div class="who"><span>' + who + '</span>' + I18N.button() + '<button id="lo">خروج</button></div></header><main id="main"></main>';
     $('#lo').onclick = logout;
+    drawBell();
     return $('#main');
+  }
+
+  /* ======================= notifications bell (bottom corner) ======================= */
+  var BELL_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>';
+  function drawBell() {
+    var b = $('#nbell');
+    if (!S.user || S.user.role === 'org') { if (b) b.remove(); closeBell(); return; }
+    if (!b) {
+      b = h('<button id="nbell" class="nbell" title="الإشعارات">' + BELL_SVG + '<span class="nbadge" hidden></span></button>');
+      document.body.appendChild(b);
+      b.onclick = function (e) { e.stopPropagation(); if ($('#npanel')) closeBell(); else openBell(); };
+    }
+    var n = S.notifs || 0, badge = $('.nbadge', b);
+    badge.hidden = !n; badge.textContent = n > 99 ? '99+' : n;
+    b.classList.toggle('has', !!n);
+  }
+  function closeBell() { var p = $('#npanel'); if (p) p.remove(); document.removeEventListener('click', bellOutside, true); }
+  function bellOutside(e) { var p = $('#npanel'); if (p && !p.contains(e.target) && !$('#nbell').contains(e.target)) closeBell(); }
+  function openBell() {
+    var p = h('<div id="npanel" class="npanel"><div class="nhead"><b>الإشعارات</b></div><div class="nlist"><div class="spinner"></div></div></div>');
+    document.body.appendChild(p);
+    setTimeout(function () { document.addEventListener('click', bellOutside, true); }, 0);
+    api('listNotifs').then(function (list) {
+      var box = $('.nlist', p); if (!box) return;
+      box.innerHTML = list.length ? list.map(function (n) {
+        return '<a class="nitem' + (n.read ? '' : ' new') + '" href="' + esc(n.link || '#') + '"><span class="nic">' + (n.kind === 'quote' ? '💰' : '🔔') + '</span><span class="nt">' + esc(n.text) +
+          '<small>' + (n.by ? esc(n.by) + ' · ' : '') + '<span class="ltr">' + esc(fmtDT(n.at)) + '</span></small></span></a>';
+      }).join('') : '<div class="muted nempty">مفيش إشعارات</div>';
+      $$('.nitem', box).forEach(function (a) { a.onclick = function () { closeBell(); }; });
+      if (S.notifs) api('readNotifs').then(function () { S.notifs = 0; drawBell(); }).catch(function () { /* ignore */ });
+    }).catch(function (e) { var box = $('.nlist', p); if (box) box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
   }
 
   function route() {
@@ -274,8 +307,9 @@
       if (S.stamp == null) { S.stamp = d.stamp; return; }
       if (d.stamp === S.stamp || liveBusy()) return;
       S.stamp = d.stamp;
-      if (!isAdmin() && S.user.role !== 'org') api('me').then(function (m) { // a quotation given to me shows its tab
-        if ((m.quotes || 0) !== (S.quotes || 0)) { S.quotes = m.quotes || 0; if (!liveBusy()) route(); }
+      if (S.user.role !== 'org') api('me').then(function (m) { // new notifications + a quotation given to me shows its tab
+        if ((m.notifs || 0) !== (S.notifs || 0)) { S.notifs = m.notifs || 0; drawBell(); }
+        if (!isAdmin() && (m.quotes || 0) !== (S.quotes || 0)) { S.quotes = m.quotes || 0; if (!liveBusy()) route(); }
       }).catch(function () { /* ignore */ });
       var p = (location.hash || '#/cases').replace(/^#\/?/, '').split('/');
       if (p[0] === 'case' && p[1]) {
