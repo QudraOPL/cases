@@ -13,7 +13,7 @@
   var CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED', 'KWD', 'GBP'];
   function blankLines() { return [0, 1, 2].map(function () { return { amount: '', currency: 'EGP', rate: '' }; }); }
   var COMPONENTS = ['السوكت', 'الركبة', 'القدم', 'اللاينر', 'الوصلات والمواسير', 'أخرى'];
-  var DOC_ICON = { delivery: '📋', warranty: '🛡️', receipt: '🧾' };
+  var DOC_ICON = { delivery: '📋', warranty: '🛡️', receipt: '🧾', spec: '📐' };
 
   /* ======================= utils ======================= */
 
@@ -120,7 +120,7 @@
   }
 
   function applyMe(d) {
-    S.user = d.user; S.statuses = d.statuses; S.orgs = d.orgs; S.engineers = d.engineers || S.engineers || [];
+    S.user = d.user; S.statuses = d.statuses; S.orgs = d.orgs; S.engineers = d.engineers || S.engineers || []; S.quotes = d.quotes || 0;
     startLive();
     store.set('qudra_me', JSON.stringify({ user: d.user, statuses: d.statuses, orgs: d.orgs, engineers: S.engineers }));
     if (!S.cases) {
@@ -194,6 +194,7 @@
     var nav = S.user.role === 'spec' || S.user.role === 'stock' ? [] : [['cases', '#/cases', 'الحالات']];
     if (isAdmin() || S.user.role === 'spec') nav.push(['specs', '#/specs', 'التوصيف']);
     if (isAdmin() || S.user.role === 'stock') nav.push(['stock', '#/stock', 'المخزن']);
+    if (isAdmin() || (S.quotes > 0 && S.user.role !== 'org')) nav.push(['quotes', '#/quotes', 'عروض الأسعار']);
     if (isAdmin()) nav.push(['orgs', '#/orgs', 'الجهات'], ['users', '#/users', 'المستخدمين'], ['settings', '#/settings', 'الإعدادات']);
     if (S.user.isOwner) nav.push(['trash', '#/trash', 'المحذوفات']);
     nav.push(['account', '#/account', 'حسابي']);
@@ -211,8 +212,14 @@
     closeModal();
     var parts = (location.hash || '#/cases').replace(/^#\/?/, '').split('/');
     var p0 = parts[0];
-    if (S.user.role === 'spec' && ['specs', 'spec', 'account'].indexOf(p0) < 0) { location.replace('#/specs'); return; }
-    if (S.user.role === 'stock' && ['stock', 'account'].indexOf(p0) < 0) { location.replace('#/stock'); return; }
+    if (S.user.role === 'spec' && ['specs', 'spec', 'account', 'quotes', 'quote'].indexOf(p0) < 0) { location.replace('#/specs'); return; }
+    if (S.user.role === 'stock' && ['stock', 'account', 'quotes', 'quote'].indexOf(p0) < 0) { location.replace('#/stock'); return; }
+    if ((p0 === 'quotes' || p0 === 'quote') && S.user.role !== 'org') {
+      if (p0 === 'quote' && parts[1] === 'new' && parts[2] && isAdmin()) return viewQuoteEditor(null, parts[2]);
+      if (p0 === 'quote' && parts[1] && parts[2] === 'edit' && isAdmin()) return viewQuoteEditor(parts[1]);
+      if (p0 === 'quote' && parts[1]) return viewQuote(parts[1]);
+      return viewQuotes();
+    }
     if (p0 === 'stock' && (isAdmin() || S.user.role === 'stock')) return viewStock();
     if ((p0 === 'specs' || p0 === 'spec') && (isAdmin() || S.user.role === 'spec')) {
       if (p0 === 'spec' && parts[1] === 'new') return viewSpecEditor(null);
@@ -248,6 +255,7 @@
     var p = (location.hash || '#/cases').replace(/^#\/?/, '').split('/');
     if (p[0] === 'case' && (p[2] === 'doc' || p[2] === 'new')) return true;
     if (p[0] === 'spec' && (p[1] === 'new' || p[2] === 'edit')) return true;
+    if (p[0] === 'quote' && (p[1] === 'new' || p[2] === 'edit')) return true;
     return ['settings', 'account'].indexOf(p[0]) >= 0;
   }
   function liveTick() {
@@ -256,6 +264,9 @@
       if (S.stamp == null) { S.stamp = d.stamp; return; }
       if (d.stamp === S.stamp || liveBusy()) return;
       S.stamp = d.stamp;
+      if (!isAdmin() && S.user.role !== 'org') api('me').then(function (m) { // a quotation given to me shows its tab
+        if ((m.quotes || 0) !== (S.quotes || 0)) { S.quotes = m.quotes || 0; if (!liveBusy()) route(); }
+      }).catch(function () { /* ignore */ });
       var p = (location.hash || '#/cases').replace(/^#\/?/, '').split('/');
       if (p[0] === 'case' && p[1]) {
         var id = p[1];
@@ -1392,6 +1403,7 @@
   function docSummary(d) {
     var x = d.data || {};
     if (d.type === 'receipt') return 'مدفوع ' + F.fmtMoney(x.paid || 0) + ' جنيه' + (x.remaining ? ' · متبقي ' + F.fmtMoney(x.remaining) : '') + (x.date ? ' · ' + F.fmtDate(x.date) : '');
+    if (d.type === 'spec') return 'توصيف بتاريخ ' + F.fmtDate(x.date) + ' · للعرض والطباعة بس';
     if (d.type === 'warranty') return (x.periodText ? 'ضمان ' + x.periodText : '') + (x.validUntil ? ' · لحد ' + F.fmtDate(x.validUntil) : '');
     return x.date ? 'تاريخ الاستلام ' + F.fmtDate(x.date) : '';
   }
@@ -1518,11 +1530,43 @@
       if (newType && !can('edit')) { location.hash = '#/case/' + caseId + '/docs'; return; }
       var type = doc ? doc.type : newType;
       if (!F.FORMS[type]) { location.hash = '#/case/' + caseId + '/docs'; return; }
+      if (type === 'spec') { if (doc) drawSpecDoc(doc); else location.hash = '#/case/' + caseId + '/docs'; return; }
       var data = doc ? doc.data : defaults(type, S.cur);
       if (type === 'receipt' && !data.lines) { data.lines = blankLines(); if (data.paid !== '' && data.paid != null) data.lines[0].amount = String(data.paid); }
       drawEditor({ caseId: caseId, type: type, id: doc ? doc.id : null, number: doc ? doc.number : '', data: data,
         orgVisible: doc ? doc.orgVisible !== false : true });
     }).catch(function (e) { main.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  // A specification put into the case from the specification tab: view, print, PDF (edits happen on the specification)
+  function drawSpecDoc(doc) {
+    var cd = S.cur, main = $('#main'), vals = doc.data;
+    main.innerHTML =
+      '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button>' +
+      '<div class="t"><h1>توصيف الطرف <span class="ltr muted" style="font-size:16px">' + esc(doc.number || '') + '</span></h1>' +
+      '<div class="fno">' + esc(cd.case.name) + ' · <span class="ltr">' + esc(cd.case.fileNo) + '</span></div></div>' +
+      '<div class="actions-bar">' + (isAdmin() && vals.specId ? '<a class="btn" href="#/spec/' + esc(vals.specId) + '">📐 افتح التوصيف</a>' : '') +
+      '<button class="btn primary" id="pr">طباعة</button><button class="btn" id="pdf">تحميل PDF</button>' +
+      (can('del') ? '<button class="btn danger" id="dd">مسح</button>' : '') + '</div></div>' +
+      '<div class="sbanner lock">📐 نسخة من التوصيف اتحطت في الحالة. التعديل بيبقى من تاب التوصيف، وبعدها «ضيفه لحالة» تاني يحدّث النسخة دي.</div>' +
+      '<div class="preview-box" id="pv" style="max-width:820px;margin:0 auto"></div>';
+    function draw() { var pv = $('#pv'); if (!pv) return; pv.innerHTML = ''; var w = Math.min(pv.clientWidth - 28, 760); F.FORMS.spec.pages.forEach(function (p) { pv.appendChild(F.renderPage(p, vals, w / p.w)); }); }
+    draw(); window.onresize = draw;
+    $('#bk').onclick = function () { location.hash = '#/case/' + cd.case.id + '/docs'; };
+    $('#pr').onclick = function () { printForm('spec', vals); };
+    $('#pdf').onclick = function () {
+      var b = this; b.disabled = true; toast('بيتجهز…');
+      makePdf('spec', vals).then(function (blob) {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'توصيف الطرف - ' + cd.case.name + ' ' + (doc.number || '') + '.pdf';
+        document.body.appendChild(a); a.click(); a.remove(); b.disabled = false;
+      }).catch(function (e) { toast(e.message, true); b.disabled = false; });
+    };
+    if ($('#dd')) $('#dd').onclick = function () {
+      openModal('مسح التوصيف من الحالة', '<p>هتتمسح نسخة التوصيف من نماذج الحالة بس، والتوصيف نفسه هيفضل في تاب التوصيف. ' + TRASH_NOTE() + '</p>', [
+        { label: 'امسح', cls: 'primary', onClick: function () { return api('deleteDoc', { id: doc.id }).then(function () { S.cur = null; toast('اتمسح'); location.hash = '#/case/' + cd.case.id + '/docs'; }); } },
+        { label: 'إلغاء' }
+      ]);
+    };
   }
 
   function drawEditor(st) {
@@ -1969,7 +2013,7 @@
     api('getSpec', { id: id }).then(function (sp) {
       var editable = sp.status !== 'approved';
       var A = isAdmin();
-      var LOG = { create: 'اتعمل', edit: 'اتعدل واتبعت للمراجعة', approve: 'اتعتمد', reject: 'اترفض', reconsider: 'إعادة نظر' };
+      var LOG = { create: 'اتعمل', edit: 'اتعدل واتبعت للمراجعة', approve: 'اتعتمد', reject: 'اترفض', reconsider: 'إعادة نظر', assign: 'اتحط في حالة', quote: 'اتعمله عرض سعر' };
       main.innerHTML =
         '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button><div class="t"><h1>توصيف الطرف · ' + esc(sp.clientName) + '</h1>' +
         '<div class="fno">' + (sp.fileNo ? '<span class="ltr">' + esc(sp.fileNo) + '</span> · ' : '') + '<span class="ltr">' + esc(F.fmtDate(sp.date)) + '</span></div>' + (sp.by ? '<div class="sby">👤 عملها: <b>' + esc(sp.by) + '</b> · <span class="ltr">' + esc(fmtDT(sp.at)) + '</span></div>' : '') + '</div>' + specPill(sp.status) + '</div>' +
@@ -1982,6 +2026,8 @@
           '<button class="btn" id="src"' + (sp.status === 'approved' ? '' : ' disabled') + '>↺ إعادة نظر</button><span class="sep"></span>' : '') +
         (editable ? '<button class="btn primary" id="sed">✎ تعديل الفورم</button>' : '') +
         '<button class="btn" id="spr">طباعة</button><button class="btn" id="spdf">تحميل PDF</button>' +
+        (A ? '<button class="btn" id="sas">📎 ضيفه لحالة</button>' : '') +
+        (A && sp.status === 'approved' ? '<button class="btn primary" id="sqt">💰 اعمل عرض سعر</button>' : '') +
         (A ? '<button class="btn danger" id="sdel">مسح</button>' : '') + '</div>' +
         '<div class="spec-view"><div class="preview-box" id="spv"></div><div class="card slog"><h4>السجل</h4>' + sp.log.slice().reverse().map(function (l) {
           return '<div class="lr"><span class="pill2">' + esc(LOG[l.a] || l.a) + '</span><div><div>' + esc(l.by) + (l.reason ? ' — ' + esc(l.reason) : '') + '</div><div class="muted small ltr">' + esc(fmtDT(l.at)) + '</div></div></div>';
@@ -2017,6 +2063,8 @@
       if (A) {
         $('#sap').onclick = function () { var b = this; if (!confirmInline(b, (specHasStock(sp) ? 'هيتصرف من المخزن · ' : '') + 'دوس تاني للتأكيد')) return; b.disabled = true; review('approve').catch(function (e) { toast(e.message, true); b.disabled = false; }); };
         $('#srj').onclick = function () { askReason('رفض التوصيف', 'reject', 'رفض'); };
+        $('#sas').onclick = function () { assignSpecToCase(sp); };
+        if ($('#sqt')) $('#sqt').onclick = function () { location.hash = '#/quote/new/' + sp.id; };
         $('#src').onclick = function () { askReason('إعادة نظر في التوصيف', 'reconsider', 'إعادة نظر'); };
         $('#sdel').onclick = function () {
           openModal('مسح التوصيف', '<p>هيتمسح توصيف <b>' + esc(sp.clientName) + '</b>. ' + TRASH_NOTE() + ' متأكد؟</p>', [
@@ -2026,6 +2074,157 @@
         };
       }
     }).catch(function (e) { main.innerHTML = '<div class="empty">' + esc(e.message) + '<div style="margin-top:12px"><a class="btn" href="#/specs">رجوع</a></div></div>'; });
+  }
+
+  // Admin picks a case; the specification is copied into that case's documents
+  function assignSpecToCase(sp) {
+    var body = h('<div><input class="i" id="acq" placeholder="ابحث باسم العميل أو رقم الملف"><div id="acl" class="pick-list"><div class="spinner"></div></div></div>');
+    var cases = [], chosen = null;
+    function draw() {
+      var q = ($('#acq', body).value || '').trim().toLowerCase();
+      var list = cases.filter(function (c) { return !q || (c.name + ' ' + c.fileNo).toLowerCase().indexOf(q) >= 0; }).slice(0, 60);
+      $('#acl', body).innerHTML = list.length ? list.map(function (c) {
+        return '<label class="pick' + (chosen === c.id ? ' on' : '') + '"><input type="radio" name="ac" value="' + esc(c.id) + '"' + (chosen === c.id ? ' checked' : '') + '><b>' + esc(c.name) + '</b> <span class="ltr muted">' + esc(c.fileNo) + '</span>' +
+          (sp.caseId === c.id ? ' <span class="muted small">(متحط فيها قبل كده)</span>' : '') + '</label>';
+      }).join('') : '<div class="muted">مفيش حالات بالبحث ده</div>';
+      $$('[name=ac]', body).forEach(function (r) { r.onchange = function () { chosen = r.value; draw(); }; });
+    }
+    openModal('ضيف التوصيف لحالة', body, [
+      { label: '📎 ضيفه للنماذج', cls: 'primary', onClick: function () {
+        if (!chosen) return Promise.reject(new Error('اختار الحالة'));
+        return api('specToCase', { id: sp.id, caseId: chosen }).then(function (r) {
+          S.caseCache[r.caseId] = null; if (S.cur && S.cur.case.id === r.caseId) S.cur = null;
+          toast(r.updated ? 'نسخة التوصيف اللي في الحالة اتحدثت ✓' : 'اتحط في نماذج الحالة ✓');
+          viewSpec(sp.id);
+        });
+      } },
+      { label: 'إلغاء' }
+    ]);
+    $('#acq', body).oninput = draw;
+    (S.cases ? Promise.resolve(S.cases) : api('listCases')).then(function (list) {
+      cases = list.map(function (c) { return { id: c.id, name: c.name, fileNo: c.fileNo }; });
+      var m = cases.filter(function (c) { return c.id === sp.caseId || (sp.fileNo && c.fileNo === sp.fileNo); })[0];
+      if (m) chosen = m.id;
+      if (!m && sp.clientName) $('#acq', body).value = '';
+      draw();
+    }).catch(function (e) { $('#acl', body).innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+  }
+
+  /* ======================= price quotations ======================= */
+
+  function quoteValues(q) {
+    var d = clone(q.data || {});
+    d.clientName = q.clientName; d.fileNo = q.fileNo; d.date = q.date; d.number = q.number;
+    d.beneficiary = q.beneficiary; d.terms = q.terms;
+    d.totalText = q.total ? F.fmtMoney(q.total) + ' جنيه' : '';
+    d.signName = ''; d.signDate = q.date;
+    return d;
+  }
+  function drawQuotePv(id, vals) {
+    var pv = $(id); if (!pv) return; pv.innerHTML = ''; var w = Math.min(pv.clientWidth - 28, 760);
+    F.FORMS.quote.pages.forEach(function (p) { pv.appendChild(F.renderPage(p, vals, w / p.w)); });
+  }
+
+  function viewQuotes() {
+    var main = shell('quotes');
+    main.innerHTML = '<div class="row"><h1>عروض الأسعار</h1></div>' +
+      (isAdmin() ? '<p class="muted">عرض السعر بيتعمل من توصيف معتمد (زرار «💰 اعمل عرض سعر» في صفحة التوصيف). إنت بتحدد مين من الموظفين يشوفه.</p>' : '<p class="muted">عروض الأسعار اللي اتبعتتلك.</p>') +
+      '<input class="i" id="qq" placeholder="بحث باسم العميل أو الجهة أو الرقم"><div id="ql" style="margin-top:12px"><div class="spinner"></div></div>';
+    api('listQuotes').then(function (list) {
+      function draw() {
+        var q = ($('#qq').value || '').trim().toLowerCase();
+        var rows = list.filter(function (x) { return !q || (x.clientName + ' ' + x.fileNo + ' ' + x.beneficiary + ' ' + x.number).toLowerCase().indexOf(q) >= 0; });
+        $('#ql').innerHTML = !list.length ? '<div class="empty">لسه مفيش عروض أسعار</div>' : !rows.length ? '<div class="empty">مفيش نتايج</div>' :
+          '<div class="spec-list">' + rows.map(function (x) {
+            return '<div class="card spec-row" data-id="' + esc(x.id) + '"><span class="sic">💰</span><div class="t"><b>' + esc(x.clientName) + '</b> <span class="ltr muted small">' + esc(x.number) + '</span>' +
+              '<div class="muted small">' + esc(x.beneficiary) + ' · <b>' + F.fmtMoney(x.total) + ' جنيه</b> · <span class="ltr">' + esc(F.fmtDate(x.date)) + '</span></div>' +
+              (isAdmin() ? '<div class="sby small">👥 ' + (x.assigneeNames.length ? esc(x.assigneeNames.join('، ')) : '<span class="muted">مش متبعت لحد</span>') + '</div>' : '') + '</div></div>';
+          }).join('') + '</div>';
+        $$('#ql .spec-row').forEach(function (el) { el.onclick = function () { location.hash = '#/quote/' + el.dataset.id; }; });
+      }
+      $('#qq').oninput = draw; draw();
+    }).catch(function (e) { $('#ql').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  function viewQuote(id) {
+    var main = shell('quotes');
+    main.innerHTML = '<div class="spinner"></div>';
+    api('getQuote', { id: id }).then(function (q) {
+      var A = isAdmin(), vals = quoteValues(q);
+      main.innerHTML =
+        '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button><div class="t"><h1>عرض سعر · ' + esc(q.clientName) + ' <span class="ltr muted" style="font-size:16px">' + esc(q.number) + '</span></h1>' +
+        '<div class="fno">' + esc(q.beneficiary) + ' · <b>' + F.fmtMoney(q.total) + ' جنيه</b> · <span class="ltr">' + esc(F.fmtDate(q.date)) + '</span></div>' +
+        (A ? '<div class="sby">👥 بيشوفه: <b>' + (q.assigneeNames.length ? esc(q.assigneeNames.join('، ')) : 'محدش غيرك') + '</b></div>' : '') + '</div></div>' +
+        '<div class="actions-bar spec-actions">' + (A ? '<button class="btn primary" id="qed">✎ تعديل</button>' : '') +
+        '<button class="btn' + (A ? '' : ' primary') + '" id="qpr">طباعة</button><button class="btn" id="qpdf">تحميل PDF</button>' +
+        (A && q.specId ? '<a class="btn" href="#/spec/' + esc(q.specId) + '">📐 التوصيف</a>' : '') +
+        (A ? '<button class="btn danger" id="qdel">مسح</button>' : '') + '</div>' +
+        (A ? '' : '<div class="sbanner lock">🔒 عرض السعر ده للعرض والطباعة بس. المبلغ والجهة والشروط بيحددها الأدمن.</div>') +
+        '<div class="preview-box" id="qpv" style="max-width:820px;margin:0 auto"></div>';
+      function draw() { drawQuotePv('#qpv', vals); }
+      draw(); window.onresize = draw;
+      $('#bk').onclick = function () { location.hash = '#/quotes'; };
+      $('#qpr').onclick = function () { printForm('quote', vals); };
+      $('#qpdf').onclick = function () {
+        var b = this; b.disabled = true; toast('بيتجهز…');
+        makePdf('quote', vals).then(function (blob) {
+          var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'عرض سعر ' + q.number + ' - ' + q.clientName + '.pdf';
+          document.body.appendChild(a); a.click(); a.remove(); b.disabled = false;
+        }).catch(function (e) { toast(e.message, true); b.disabled = false; });
+      };
+      if (A) {
+        $('#qed').onclick = function () { location.hash = '#/quote/' + q.id + '/edit'; };
+        $('#qdel').onclick = function () {
+          openModal('مسح عرض السعر', '<p>هيتمسح عرض السعر <b class="ltr">' + esc(q.number) + '</b>. ' + TRASH_NOTE() + '</p>', [
+            { label: 'امسح', cls: 'primary', onClick: function () { return api('deleteQuote', { id: q.id }).then(function () { toast('اتمسح'); location.hash = '#/quotes'; }); } },
+            { label: 'إلغاء' }
+          ]);
+        };
+      }
+    }).catch(function (e) { main.innerHTML = '<div class="empty">' + esc(e.message) + '<div style="margin-top:12px"><a class="btn" href="#/quotes">رجوع</a></div></div>'; });
+  }
+
+  function viewQuoteEditor(id, specId) {
+    var main = shell('quotes');
+    main.innerHTML = '<div class="spinner"></div>';
+    Promise.all([id ? api('getQuote', { id: id }) : api('getSpec', { id: specId }), api('quoteSetup')]).then(function (r) {
+      var src = r[0], setup = r[1];
+      var q = id ? clone(src) : { specId: src.id, clientName: src.clientName, fileNo: src.fileNo, date: todayISO(), number: '', data: src.data,
+        beneficiary: '', total: '', terms: setup.terms, assignees: [] };
+      if (!id && src.caseId) { var c = (S.cases || []).filter(function (x) { return x.id === src.caseId; })[0]; if (c && c.orgId) q.beneficiary = orgName(c.orgId); }
+      var orgs = (S.orgs || []).map(function (o) { return o.name; });
+      main.innerHTML =
+        '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button><div class="t"><h1>' + (id ? 'تعديل عرض السعر' : 'عرض سعر جديد') + '</h1>' +
+        '<div class="fno">' + esc(q.clientName) + (q.fileNo ? ' · <span class="ltr">' + esc(q.fileNo) + '</span>' : '') + ' · من التوصيف المعتمد</div></div>' +
+        '<div class="actions-bar"><button class="btn primary" id="qsv">حفظ</button></div></div>' +
+        '<div class="editor"><div class="card panel" id="qfp">' +
+        '<fieldset><legend>عرض السعر</legend>' +
+        '<label class="f"><span>الجهة المستفيدة</span><input class="i" data-k="beneficiary" list="qorgs" value="' + esc(q.beneficiary) + '"><datalist id="qorgs">' + orgs.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist></label>' +
+        '<div class="grid2"><label class="f"><span>إجمالي المبلغ (جنيه)</span><input class="i ltr" data-k="total" inputmode="decimal" value="' + esc(q.total) + '"></label>' +
+        '<label class="f"><span>التاريخ</span><input class="i" type="date" data-k="date" value="' + esc(q.date) + '"></label></div></fieldset>' +
+        '<fieldset><legend>الشروط (صفحة 2)</legend><textarea class="i" data-k="terms" rows="10" style="line-height:1.8">' + esc(q.terms) + '</textarea>' +
+        '<div class="row wrap" style="margin-top:6px"><button class="btn sm" id="qdef">↺ رجّع الشروط الأساسية</button><button class="btn sm" id="qsetdef">⭐ خلّي دي الشروط الأساسية</button></div></fieldset>' +
+        '<fieldset><legend>مين من الموظفين يشوفه</legend>' + (setup.users.length ? setup.users.map(function (x) {
+          return '<label class="chk"><input type="checkbox" name="qa" value="' + esc(x.id) + '"' + (q.assignees.indexOf(x.id) >= 0 ? ' checked' : '') + '>' + esc(x.name) + ' <span class="muted small">' + esc(ROLE[x.role] || '') + '</span></label>';
+        }).join('') : '<div class="muted">مفيش موظفين</div>') +
+        '<p class="muted small">اللي هتختاره هيظهرله تاب «عروض الأسعار» فيه العروض دي بس، للعرض والطباعة من غير تعديل.</p></fieldset>' +
+        '</div><div class="preview"><div class="preview-box" id="qpv"></div></div></div>';
+      var t;
+      function vals() { return quoteValues({ data: q.data, clientName: q.clientName, fileNo: q.fileNo, date: q.date, number: q.number || 'QT-····', beneficiary: q.beneficiary, terms: q.terms, total: Number(String(q.total).replace(/[,\s]/g, '')) || 0 }); }
+      function draw() { drawQuotePv('#qpv', vals()); }
+      $('#qfp').addEventListener('input', function (e) { var k = e.target.dataset.k; if (!k) return; q[k] = e.target.value; clearTimeout(t); t = setTimeout(draw, 80); });
+      $('#qdef').onclick = function () { api('quoteSetup').then(function (s2) { q.terms = s2.terms; $('[data-k=terms]').value = s2.terms; draw(); }); };
+      $('#qsetdef').onclick = function () { var b = this; b.disabled = true; api('saveQuoteTerms', { terms: q.terms }).then(function () { toast('اتحفظت كشروط أساسية لعروض الأسعار الجاية ✓'); b.disabled = false; }).catch(function (e) { toast(e.message, true); b.disabled = false; }); };
+      $('#bk').onclick = function () { location.hash = id ? '#/quote/' + id : '#/spec/' + specId; };
+      $('#qsv').onclick = function () {
+        var b = this; b.disabled = true;
+        var assignees = $$('[name=qa]:checked').map(function (x) { return x.value; });
+        api('saveQuote', { quote: { id: id || undefined, specId: q.specId, beneficiary: q.beneficiary, total: q.total, date: q.date, terms: q.terms, assignees: assignees } }).then(function (n) {
+          toast('اتحفظ ✓'); location.hash = '#/quote/' + n.id;
+        }).catch(function (e) { toast(e.message, true); b.disabled = false; });
+      };
+      draw(); window.onresize = draw;
+    }).catch(function (e) { main.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
 
   function specHasStock(sp) { var c = (sp.data || {}).comp || {}; return Object.keys(c).some(function (k) { return c[k] && c[k].item; }); }
@@ -2338,7 +2537,7 @@
     return S.user.isOwner ? 'وهيتنقل للمحذوفات وتقدر ترجّعه من هناك.' : 'وهيتنقل للمحذوفات، وصاحب الحساب بس اللي يقدر يرجّعه.';
   }
 
-  var TRASH_ICON = { case: '📁', media: '🖼️', doc: '📄', user: '👤', org: '🏢', maint: '🔧' };
+  var TRASH_ICON = { case: '📁', media: '🖼️', doc: '📄', user: '👤', org: '🏢', maint: '🔧', spec: '📐', quote: '💰' };
 
   function viewTrash() {
     var main = shell('trash');

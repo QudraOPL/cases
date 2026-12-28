@@ -484,3 +484,9 @@ main.board-wide { max-width: 1600px; }
 .cam.vid .cam-shot i { background: var(--danger); }
 .cam.recording .cam-shot i { border-radius: 8px; width: 60%; height: 60%; margin: 20%; }
 .cam-up { justify-self: stretch; }
+
+/* ---------- spec → case picker / quotations ---------- */
+.pick-list { max-height: 46vh; overflow: auto; margin-top: 10px; display: grid; gap: 4px; }
+.pick { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line, #dfe5ee); border-radius: 10px; cursor: pointer; }
+.pick.on { border-color: var(--teal, #00b8a3); background: rgba(0, 184, 163, .07); }
+.pick input { margin: 0; }

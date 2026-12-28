@@ -61,7 +61,27 @@
     return it;
   })();
 
+  // Price quotation: page 1 = the specification table + beneficiary & total, page 2 = editable terms
+  var quoteHead = function (k, r, o) { return Object.assign({ k: k, r: r, align: 'left', dir: 'auto', size: 10.5 }, o || {}); };
+  var quoteP1 = specItems.concat([
+    quoteHead('number', [142, 16.5, 330, 28.5], { dir: 'ltr', color: '#7fe6dc', size: 10, bold: true }),
+    quoteHead('beneficiary', [130, 757.5, 356, 769.8], { size: 10.5, bold: true }),
+    quoteHead('totalText', [438, 757.5, 568.5, 769.8], { size: 10.5, bold: true, dir: 'rtl', align: 'left' })
+  ]);
+  var quoteP2 = [
+    quoteHead('clientName', [111, 61, 295.5, 74.5]), quoteHead('fileNo', [372, 61, 431.7, 74.5], { dir: 'ltr' }),
+    quoteHead('date', [492, 61, 567.5, 74.5], { fmt: 'date' }),
+    quoteHead('number', [222, 16.5, 400, 28.5], { dir: 'ltr', color: '#7fe6dc', size: 10, bold: true }),
+    { k: 'terms', r: [38, 128, 558, 782], block: true, size: 11 }
+  ];
+
   var FORMS = {
+    quote: {
+      title: 'عرض سعر',
+      short: 'عرض سعر',
+      paper: { w: 210, h: 297 },
+      pages: [{ bg: 'assets/quote-p1.png', w: 595.92, h: 841.92, items: quoteP1 }, { bg: 'assets/quote-p2.png', w: 595.92, h: 841.92, items: quoteP2 }]
+    },
     spec: {
       title: 'توصيف الطرف',
       short: 'توصيف',
@@ -277,6 +297,12 @@
         if (v == null || v === '') return;
         box.style.fontSize = ((it.size || 10.5) * s) + 'px';
         if (it.bold) box.style.fontWeight = '600';
+        if (it.color) box.style.color = it.color;
+        if (it.block) { // a long text that keeps its lines (quotation terms)
+          box.style.display = 'block'; box.style.whiteSpace = 'pre-wrap'; box.style.direction = 'rtl'; box.style.textAlign = 'right';
+          box.style.lineHeight = '1.9'; box.style.overflow = 'hidden'; box.style.padding = (4 * s) + 'px ' + (6 * s) + 'px';
+          box.textContent = String(v); root.appendChild(box); return;
+        }
         if (it.wrap) { box.style.whiteSpace = 'normal'; box.style.alignItems = 'center'; box.style.lineHeight = '1.25'; }
         box.style.justifyContent = it.align === 'center' ? 'center' : it.align === 'left' ? 'flex-end' : 'flex-start';
         var span = el('span', null, String(v));
