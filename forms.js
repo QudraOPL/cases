@@ -76,6 +76,12 @@
   ];
 
   var FORMS = {
+    report: {
+      title: 'تقرير (Report)',
+      short: 'تقرير',
+      paper: { w: 210, h: 297 },
+      pages: [{ bg: 'assets/report.png', w: 595.5, h: 842.25, items: [{ report: true, r: [46, 96, 562, 734] }] }]
+    },
     quote: {
       title: 'عرض سعر',
       short: 'عرض سعر',
@@ -245,6 +251,63 @@
   }
 
   // s = CSS px per PDF point (4/3 for real size)
+  // The «Report» letter: the 5 headings with the bullet points under each, flowing down the page
+  var REPORT_SECTIONS = [
+    ['findings', 'بعد فحص الحالة تبين الآتي:'],
+    ['static', 'ملاحظات التحليل الثابت (Static Observations):'],
+    ['gait', 'تحليل المشي الديناميكي (Dynamic Gait Analysis):'],
+    ['plan', 'الخطة العلاجية والتوصيات (Treatment Plan & Recommendations):'],
+    ['insole', 'وبناءً على ذلك: قمنا بعمل فرش طبي متخصص (Custom insole):']
+  ];
+  function reportBox(box, v, s) {
+    v = v || {};
+    var sec = v.sections || {};
+    box.className = 'fval freport';
+    box.style.display = 'block'; box.style.direction = 'rtl'; box.style.textAlign = 'right'; box.style.overflow = 'hidden';
+    box.style.whiteSpace = 'normal'; box.style.lineHeight = '1.55'; box.style.color = '#111'; box.style.fontWeight = '400'; box.style.alignItems = 'initial';
+    box.dataset.base = String(11 * s);
+    box.style.fontSize = (11 * s) + 'px';
+    function line(txt, css) { var d = el('div', null, txt); d.style.cssText = css || ''; box.appendChild(d); return d; }
+    if (v.date) { var dt = line('التاريخ: ' + fmtDate(v.date), 'text-align:left;font-size:.85em;color:#444'); dt.dir = 'rtl'; }
+    line('إفادة', 'text-align:center;font-size:1.55em;font-weight:600;margin:.1em 0 .35em');
+    line('إلى من يهمه الأمر', 'font-size:1.2em');
+    line('تحية طيبة وبعد.....', 'text-align:center;font-size:1.3em;margin:.15em 0');
+    line('إيماءً إلى طلبكم تقرير لحالة الأستاذ/ ' + (v.name || ''), 'font-size:1.25em;font-weight:600;margin-bottom:.6em');
+    REPORT_SECTIONS.forEach(function (x) {
+      var pts = (sec[x[0]] || []).map(function (t) { return String(t || '').trim(); }).filter(Boolean);
+      line(x[1], 'font-weight:700;font-size:1.12em;margin-top:.7em');
+      if (!pts.length) { line('', 'height:.6em'); return; }
+      var ul = el('div', 'fr-ul'); ul.style.cssText = 'margin:.2em 0 0;padding:0 .6em 0 0;';
+      pts.forEach(function (t) { // a real black dot (list bullets don't survive the PDF snapshot)
+        var li = el('div', 'fr-li'); li.style.cssText = 'display:flex;gap:.55em;align-items:flex-start;margin:.12em 0;';
+        var dot = el('span', null, '●'); dot.style.cssText = 'font-size:.55em;line-height:2.8;flex:none;color:#000;';
+        var tx = el('span', null, t); tx.style.cssText = 'white-space:pre-wrap;flex:1;';
+        li.appendChild(dot); li.appendChild(tx); ul.appendChild(li);
+      });
+      box.appendChild(ul);
+    });
+    fitLater(box);
+  }
+  // shrink the letter's text until it fits the page (measured once it is on screen)
+  function fitBox(box) {
+    var base = Number(box.dataset.base) || 11, k = 1, m = box;
+    if (!box.clientHeight) { // not laid out (e.g. the hidden print area): measure a copy off screen
+      var hold = el('div'); hold.style.cssText = 'position:fixed;left:-30000px;top:0;direction:rtl;font-family:inherit';
+      var page = el('div', 'fpage'); page.style.cssText = 'position:relative;width:' + box.style.width + ';height:' + box.style.height;
+      m = box.cloneNode(true); m.style.left = '0'; m.style.top = '0';
+      page.appendChild(m); hold.appendChild(page); document.body.appendChild(hold);
+    }
+    m.style.fontSize = base + 'px';
+    while (m.scrollHeight > m.clientHeight + 1 && k > 0.55) { k -= 0.04; m.style.fontSize = (base * k) + 'px'; }
+    if (m !== box) { m.parentNode.parentNode.remove(); box.style.fontSize = (base * k) + 'px'; }
+    box.dataset.fit = k < 0.56 ? 'over' : String(k);
+  }
+  function fitAll(root) { Array.prototype.forEach.call(root.querySelectorAll('.freport'), fitBox); }
+  function fitLater(box) {
+    var n = 0;
+    (function go() { if (box.isConnected) fitBox(box); else if (n++ < 40) setTimeout(go, 25); })();
+  }
+
   function renderPage(page, values, s) {
     var root = el('div', 'fpage');
     root.style.width = (page.w * s) + 'px';
@@ -255,12 +318,13 @@
     root.appendChild(img);
 
     page.items.forEach(function (it) {
-      var v = get(values, it.k);
+      var v = it.report ? values : get(values, it.k);
       var box = el('div', 'fval');
       box.style.left = (it.r[0] * s) + 'px';
       box.style.top = (it.r[1] * s) + 'px';
       box.style.width = ((it.r[2] - it.r[0]) * s) + 'px';
       box.style.height = ((it.r[3] - it.r[1]) * s) + 'px';
+      if (it.report) { reportBox(box, v, s); root.appendChild(box); return; }
       if (it.list) { // several parts, each with its serial: a small grid in the card's free space
         if (!v || !v.length) return;
         var cols = v.length > 6 ? 3 : 2, rows = Math.ceil(v.length / cols);
@@ -317,6 +381,9 @@
   window.QudraForms = {
     FORMS: FORMS,
     renderPage: renderPage,
+    fitBox: fitBox,
+    fitAll: fitAll,
+    REPORT_SECTIONS: REPORT_SECTIONS,
     fmtDate: fmtDate,
     fmtMoney: fmtMoney,
     SPEC_COMPONENTS: SPEC_COMPONENTS,

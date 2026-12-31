@@ -514,3 +514,9 @@ main.board-wide { max-width: 1600px; }
 .nitem small { color: #6b7a90; font-size: 12px; }
 .nempty { padding: 24px 16px; text-align: center; }
 @media print { .nbell, .npanel { display: none !important; } }
+/* Report (إفادة) points */
+.rpt-sec { display: grid; gap: 8px; }
+.rpt-pt { display: flex; gap: 8px; align-items: flex-start; }
+.rpt-pt .dot { font-size: 11px; margin-top: 11px; color: #111; }
+.rpt-pt textarea { flex: 1; resize: none; min-height: 38px; line-height: 1.5; overflow: hidden; font: inherit; }
+.rpt-sec > [data-addpt] { justify-self: start; }

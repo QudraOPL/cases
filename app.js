@@ -13,7 +13,7 @@
   var CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED', 'KWD', 'GBP'];
   function blankLines() { return [0, 1, 2].map(function () { return { amount: '', currency: 'EGP', rate: '' }; }); }
   var COMPONENTS = ['السوكت', 'الركبة', 'القدم', 'اللاينر', 'الوصلات والمواسير', 'أخرى'];
-  var DOC_ICON = { delivery: '📋', warranty: '🛡️', receipt: '🧾', spec: '📐' };
+  var DOC_ICON = { delivery: '📋', warranty: '🛡️', receipt: '🧾', spec: '📐', report: '📝' };
 
   /* ======================= utils ======================= */
 
@@ -534,7 +534,10 @@
 
   function drawTabs(tab) {
     var d = S.cur;
-    var tabs = [['status', 'الحالة والبيانات', null], ['media', 'الصور والفيديوهات', caseMedia().length], ['docs', 'النماذج', d.docs.length], ['maint', 'الصيانة', (d.maint || []).length]];
+    var nRep = d.docs.filter(function (x) { return x.type === 'report'; }).length;
+    var tabs = [['status', 'الحالة والبيانات', null], ['media', 'الصور والفيديوهات', caseMedia().length], ['docs', 'النماذج', d.docs.length - nRep], ['maint', 'الصيانة', (d.maint || []).length]];
+    if (isStaff() && can('edit')) tabs.push(['report', 'Report', nRep]); // internal letters, never shown to organizations
+    else if (tab === 'report') tab = 'status';
     if (S.user.role === 'staff' && !can('edit')) { tabs = tabs.filter(function (t) { return t[0] !== 'docs'; }); if (tab === 'docs') tab = 'status'; } // no forms without "edit"
     $('#tabs').innerHTML = tabs.map(function (t) {
       return '<button data-t="' + t[0] + '" class="' + (t[0] === tab ? 'on' : '') + '">' + t[1] + (t[2] != null ? '<span class="n">' + t[2] + '</span>' : '') + '</button>';
@@ -546,6 +549,7 @@
     if (tab === 'media') drawMedia(body);
     else if (tab === 'docs') drawDocs(body);
     else if (tab === 'maint') drawMaint(body);
+    else if (tab === 'report') drawReports(body);
     else drawStatus(body);
   }
 
@@ -1447,6 +1451,7 @@
   function docSummary(d) {
     var x = d.data || {};
     if (d.type === 'receipt') return 'مدفوع ' + F.fmtMoney(x.paid || 0) + ' جنيه' + (x.remaining ? ' · متبقي ' + F.fmtMoney(x.remaining) : '') + (x.date ? ' · ' + F.fmtDate(x.date) : '');
+    if (d.type === 'report') { var n = 0; F.REPORT_SECTIONS.forEach(function (s) { n += ((x.sections || {})[s[0]] || []).filter(function (t) { return String(t || '').trim(); }).length; }); return (x.date ? F.fmtDate(x.date) + ' · ' : '') + n + ' نقطة'; }
     if (d.type === 'spec') return 'توصيف بتاريخ ' + F.fmtDate(x.date) + ' · للعرض والطباعة بس';
     if (d.type === 'warranty') return (x.periodText ? 'ضمان ' + x.periodText : '') + (x.validUntil ? ' · لحد ' + F.fmtDate(x.validUntil) : '');
     return x.date ? 'تاريخ الاستلام ' + F.fmtDate(x.date) : '';
@@ -1464,7 +1469,7 @@
     }).join('') + '</div>' : '') +
       (rec ? '<div class="card row" style="margin-bottom:14px"><span>إجمالي المدفوع: <b>' + F.fmtMoney(paid) + '</b> جنيه</span>' +
         (lastTotal ? '<span class="muted">· الإجمالي حسب آخر إيصال: ' + F.fmtMoney(lastTotal) + ' · المتبقي: <b>' + F.fmtMoney(Math.max(0, lastTotal - paid)) + '</b></span>' : '') + '</div>' : '') +
-      (d.docs.length ? '<div class="doc-list">' + d.docs.map(function (x) {
+      (d.docs.some(function (x) { return x.type !== 'report'; }) ? '<div class="doc-list">' + d.docs.filter(function (x) { return x.type !== 'report'; }).map(function (x) {
         return '<div class="doc-row" data-id="' + esc(x.id) + '"><span class="ic">' + DOC_ICON[x.type] + '</span><div style="flex:1;min-width:180px"><div class="nm">' +
           esc(F.FORMS[x.type].title) + ' <span class="ltr muted small">' + esc(x.number) + '</span>' +
           (isStaff() && d.case.orgId && x.orgVisible === false ? ' ' + visChip(false) : '') +
@@ -1472,6 +1477,19 @@
           '<div class="muted small">' + esc(fmtDT(x.at)) + (x.by ? ' · ' + esc(x.by) : '') + '</div></div>';
       }).join('') + '</div>' : '<div class="empty">لسه مفيش نماذج للحالة دي</div>');
     $$('.doc-new button', body).forEach(function (b) { b.onclick = function () { location.hash = '#/case/' + d.case.id + '/new/' + b.dataset.t; }; });
+    $$('.doc-row', body).forEach(function (r) { r.onclick = function () { location.hash = '#/case/' + d.case.id + '/doc/' + r.dataset.id; }; });
+  }
+
+  // «Report» tab: the letters (إفادة) written for this case — inside the center only
+  function drawReports(body) {
+    var d = S.cur, list = d.docs.filter(function (x) { return x.type === 'report'; });
+    body.innerHTML = '<div class="doc-new"><button data-t="report"><span class="ic">📝</span><span><b>Report جديد</b><small>إفادة بالنقاط — اسم العميل متملي جاهز</small></span></button></div>' +
+      '<div class="sbanner lock">🔒 التقارير دي داخلية للمركز بس، الجهات مش بتشوفها.</div>' +
+      (list.length ? '<div class="doc-list">' + list.map(function (x) {
+        return '<div class="doc-row" data-id="' + esc(x.id) + '"><span class="ic">📝</span><div style="flex:1;min-width:180px"><div class="nm">Report <span class="ltr muted small">' + esc(x.number) + '</span></div>' +
+          '<div class="muted small">' + esc(docSummary(x)) + '</div></div><div class="muted small">' + esc(fmtDT(x.at)) + (x.by ? ' · ' + esc(x.by) : '') + '</div></div>';
+      }).join('') + '</div>' : '<div class="empty">لسه مفيش Report للحالة دي</div>');
+    $('.doc-new button', body).onclick = function () { location.hash = '#/case/' + d.case.id + '/new/report'; };
     $$('.doc-row', body).forEach(function (r) { r.onclick = function () { location.hash = '#/case/' + d.case.id + '/doc/' + r.dataset.id; }; });
   }
 
@@ -1495,6 +1513,11 @@
     }
     if (type === 'warranty') {
       return { name: c.name, type: c.prosthesisType || '', serial: '', fittingDate: todayISO(), months: 12 };
+    }
+    if (type === 'report') {
+      var sec = {};
+      F.REPORT_SECTIONS.forEach(function (x) { sec[x[0]] = ['']; });
+      return { date: todayISO(), name: c.name, sections: sec };
     }
     var rec = cd.docs.filter(function (x) { return x.type === 'receipt'; })[0];
     return {
@@ -1572,6 +1595,7 @@
       S.cur = r[0];
       var doc = r[1];
       if (newType && !can('edit')) { location.hash = '#/case/' + caseId + '/docs'; return; }
+      if ((newType === 'report' || (doc && doc.type === 'report')) && !isStaff()) { location.hash = '#/case/' + caseId; return; }
       var type = doc ? doc.type : newType;
       if (!F.FORMS[type]) { location.hash = '#/case/' + caseId + '/docs'; return; }
       if (type === 'spec') { if (doc) drawSpecDoc(doc); else location.hash = '#/case/' + caseId + '/docs'; return; }
@@ -1621,7 +1645,7 @@
       '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button>' +
       '<div class="t"><h1>' + esc(form.title) + ' <span class="ltr muted" style="font-size:16px" id="dn">' + esc(st.number || '') + '</span></h1>' +
       '<div class="fno">' + esc(cd.case.name) + ' · <span class="ltr">' + esc(cd.case.fileNo) + '</span>' +
-      (isStaff() && cd.case.orgId && st.id ? ' ' + visChip(st.orgVisible !== false) : '') + '</div></div>' +
+      (isStaff() && cd.case.orgId && st.id && st.type !== 'report' ? ' ' + visChip(st.orgVisible !== false) : '') + '</div></div>' +
       '<div class="actions-bar">' +
       (canEdit && locked ? '<button class="btn primary" id="ed">✎ تعديل</button>' : '') +
       (ro ? '' : '<button class="btn" id="sv">حفظ</button><button class="btn primary" id="svp">حفظ وطباعة</button>') +
@@ -1634,7 +1658,8 @@
       '<div class="editor"><div class="card panel" id="fp"></div><div class="preview"><div class="preview-box" id="pv"></div>' +
       (st.id ? '' : '<p class="muted small" style="text-align:center">' + (st.type === 'receipt' ? 'رقم الإيصال' : st.type === 'warranty' ? 'رقم الكارت' : 'رقم الملف') + ' بيظهر بعد الحفظ</p>') + '</div></div>';
 
-    $('#bk').onclick = function () { location.hash = '#/case/' + st.caseId + '/docs'; };
+    var backTab = st.type === 'report' ? '/report' : '/docs';
+    $('#bk').onclick = function () { location.hash = '#/case/' + st.caseId + backTab; };
     setTimeout(function () { ensurePdfLibs().catch(function () { /* retried on use */ }); }, 800);
     var panel = $('#fp');
     panel.appendChild(buildInputs(st, ro));
@@ -1658,6 +1683,12 @@
       var w = Math.min(pv.clientWidth - 28, 760);
       pv.innerHTML = '';
       form.pages.forEach(function (p) { pv.appendChild(F.renderPage(p, v, w / p.w)); });
+      if (st.type === 'report') setTimeout(function () {
+        var bx = $('.freport', pv), note = $('#rptFit'); if (!bx || !note) return;
+        var k = bx.dataset.fit;
+        note.textContent = k === 'over' ? '⚠️ الكلام كتير على صفحة واحدة — جزء منه مش هيظهر. قلّل النقط أو اختصرها.' : k && Number(k) < 0.9 ? 'الخط اتصغّر شوية علشان كل النقط تيجي في صفحة واحدة.' : '';
+        note.style.color = k === 'over' ? '#c0392b' : '';
+      }, 250);
     }
     panel.addEventListener('input', function (e) {
       var t = e.target, k = t.dataset.k; if (!k) return;
@@ -1678,6 +1709,14 @@
       clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 60);
     });
     panel.addEventListener('change', function (e) { if (e.target.type === 'radio' || e.target.type === 'checkbox') refresh(); });
+    panel.addEventListener('click', function (e) { // Report: «+ نقطة» / 🗑 per section
+      var b = e.target.closest('[data-addpt],[data-delpt]'); if (!b || ro) return;
+      var sec = st.data.sections || (st.data.sections = {});
+      if (b.dataset.addpt) { (sec[b.dataset.addpt] = sec[b.dataset.addpt] || []).push(''); }
+      else { var p = b.dataset.delpt.split('.'); (sec[p[0]] || []).splice(Number(p[1]), 1); }
+      panel.innerHTML = ''; panel.appendChild(buildInputs(st, ro)); refresh();
+      if (b.dataset.addpt) { var all = $$('[data-k^="sections.' + b.dataset.addpt + '."]', panel); if (all.length) all[all.length - 1].focus(); }
+    });
     var rz; window.onresize = function () { clearTimeout(rz); rz = setTimeout(function () { if ($('#pv')) drawPreview(values()); }, 150); };
     refresh();
 
@@ -1738,7 +1777,7 @@
     if ($('#dd')) $('#dd').onclick = function () {
       if (!confirmInline(this, 'دوس تاني للتأكيد')) return;
       api('deleteDoc', { id: st.id }).then(function () {
-        cd.docs = cd.docs.filter(function (x) { return x.id !== st.id; }); toast('اتمسح'); location.hash = '#/case/' + st.caseId + '/docs';
+        cd.docs = cd.docs.filter(function (x) { return x.id !== st.id; }); toast('اتمسح'); location.hash = '#/case/' + st.caseId + backTab;
       }).catch(function (e) { toast(e.message, true); });
     };
   }
@@ -1751,6 +1790,7 @@
 
   // Asked on every save. Cases with no organization skip the question.
   function askVisibility(st, c) {
+    if (st.type === 'report') return Promise.resolve(false); // reports never go to organizations
     if (!c.orgId) return Promise.resolve(true);
     var org = orgName(c.orgId) || 'الجهة';
     return new Promise(function (resolve) {
@@ -1859,6 +1899,23 @@
 
   function buildInputs(st, ro) {
     var d = st.data, html = '';
+    if (st.type === 'report') {
+      html += '<fieldset><legend>بيانات التقرير</legend><div class="grid2">' + inp('التاريخ', 'date', d.date, { type: 'date', ro: ro }) +
+        inp('اسم العميل (بعد «الأستاذ/»)', 'name', d.name, { ro: ro }) + '</div></fieldset>';
+      F.REPORT_SECTIONS.forEach(function (x) {
+        var pts = (d.sections || {})[x[0]] || [];
+        html += '<fieldset class="rpt-sec"><legend>' + esc(x[1].replace(/:$/, '')) + ' <span class="muted small">(' + pts.length + ' نقطة)</span></legend>' +
+          pts.map(function (t, i) {
+            return '<div class="rpt-pt"><span class="dot">●</span><textarea class="i" rows="1" data-k="sections.' + x[0] + '.' + i + '" placeholder="اكتب النقطة…"' + (ro ? ' readonly' : '') + '>' + esc(t) + '</textarea>' +
+              (ro ? '' : '<button type="button" class="btn sm ghost" data-delpt="' + x[0] + '.' + i + '" title="امسح النقطة">🗑</button>') + '</div>';
+          }).join('') +
+          (ro ? '' : '<button type="button" class="btn sm" data-addpt="' + x[0] + '">+ نقطة</button>') + '</fieldset>';
+      });
+      html += '<p class="muted small" id="rptFit"></p>';
+      var rw = h('<div style="display:grid;gap:14px">' + html + '</div>');
+      $$('textarea', rw).forEach(function (t) { function g() { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; } t.addEventListener('input', g); setTimeout(g, 0); });
+      return rw;
+    }
     if (st.type === 'delivery') {
       html +=
         '<fieldset><legend>بيانات العميل</legend>' + inp('تاريخ الاستلام', 'date', d.date, { type: 'date', ro: ro }) +
@@ -1959,6 +2016,7 @@
     var form = F.FORMS[type], root = $('#print-root');
     root.innerHTML = '';
     form.pages.forEach(function (p) { root.appendChild(F.renderPage(p, values, pxPerPt(form, p))); });
+    F.fitAll(root);
     var style = $('#page-style') || document.head.appendChild(h('<style id="page-style"></style>'));
     style.textContent = '@page { size: ' + form.paper.w + 'mm ' + form.paper.h + 'mm; margin: 0; }';
     return waitImages(root).then(function () { window.print(); });
@@ -1990,6 +2048,7 @@
     var holder = h('<div style="position:fixed;left:-30000px;top:0;direction:rtl"></div>');
     document.body.appendChild(holder);
     var pages = form.pages.map(function (p) { var el = F.renderPage(p, values, 2); holder.appendChild(el); return el; });
+    F.fitAll(holder);
     var pdf = new window.jspdf.jsPDF({ unit: 'mm', format: [form.paper.w, form.paper.h], orientation: form.paper.w > form.paper.h ? 'l' : 'p', compress: true });
     return waitImages(holder).then(function () {
       return pages.reduce(function (pr, el, i) {
