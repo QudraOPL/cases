@@ -1494,8 +1494,12 @@
         var done = (x.data || {}).status === 'done', open = done || isAdmin();
         return '<div class="doc-row' + (open ? '' : ' dim') + '" data-id="' + esc(x.id) + '" data-done="' + (done ? 1 : '') + '"' + (open ? '' : ' style="cursor:default"') + '><span class="ic">📝</span><div style="flex:1;min-width:180px"><div class="nm">Report <span class="ltr muted small">' + esc(x.number) + '</span> ' +
           (done ? '<span class="spill sp-approved">✓ اتملى</span>' : '<span class="spill sp-pending">⏳ بانتظار قسم التقارير</span>') + '</div>' +
-          '<div class="muted small">' + esc(docSummary(x)) + '</div></div><div class="muted small">' + esc(fmtDT(x.at)) + (x.by ? ' · ' + esc(x.by) : '') + '</div></div>';
+          '<div class="muted small">' + esc(docSummary(x)) + '</div></div><div class="muted small">' + esc(fmtDT(x.at)) + (x.by ? ' · ' + esc(x.by) : '') + '</div>' +
+          (isAdmin() ? '<button class="btn sm ghost rdel" title="امسح الـ Report" data-id="' + esc(x.id) + '">🗑</button>' : '') + '</div>';
       }).join('') + '</div>' : '<div class="empty">لسه مفيش Report للحالة دي</div>');
+    $$('.rdel', body).forEach(function (b) {
+      b.onclick = function (e) { e.stopPropagation(); delReport(b.dataset.id, d.case.name, function () { drawTabs('report'); }); };
+    });
     $('#mkRep', body).onclick = function () {
       openModal('Create report', '<p>هيتبعت طلب Report لحالة <b>' + esc(d.case.name) + '</b> لقسم التقارير، وهيوصلهم إشعار يملوه.</p>' +
         '<label class="f"><span>ملاحظة لقسم التقارير (اختياري)</span><input class="i" id="repNote" maxlength="300" placeholder="مثلاً: مطلوب للمدرسة"></label>', [
@@ -1516,6 +1520,18 @@
     });
   }
 
+  function delReport(id, name, after) {
+    openModal('مسح الـ Report', '<p>هيتمسح الـ Report بتاع <b>' + esc(name || '') + '</b>. ' + TRASH_NOTE() + ' متأكد؟</p>', [
+      { label: 'أيوه امسح', cls: 'primary', onClick: function () {
+        return api('deleteDoc', { id: id }).then(function () {
+          if (S.cur) S.cur.docs = S.cur.docs.filter(function (x) { return x.id !== id; });
+          toast('اتمسح'); after();
+        });
+      } },
+      { label: 'لأ' }
+    ]);
+  }
+
   /* ---------- Reports tab (role «تقارير» + admins) ---------- */
   function viewReportsList() {
     var main = shell('reports');
@@ -1529,9 +1545,17 @@
           '<div class="spec-list">' + rows.map(function (x) {
             return '<div class="card spec-row" data-id="' + esc(x.id) + '"><span class="sic">📝</span><div class="t"><b>' + esc(x.clientName) + '</b> <span class="ltr muted small">' + esc(x.number) + '</span> ' +
               (x.status === 'done' ? '<span class="spill sp-approved">✓ اتملى</span>' : '<span class="spill sp-pending">⏳ مطلوب</span>') +
-              '<div class="muted small">طلبه: ' + esc(x.by || '—') + ' · <span class="ltr">' + esc(fmtDT(x.at)) + '</span>' + (x.filledBy ? ' · ملاه: ' + esc(x.filledBy) : '') + '</div></div></div>';
+              '<div class="muted small">طلبه: ' + esc(x.by || '—') + ' · <span class="ltr">' + esc(fmtDT(x.at)) + '</span>' + (x.filledBy ? ' · ملاه: ' + esc(x.filledBy) : '') + '</div></div>' +
+              '<button class="btn sm ghost rdel" title="امسح الـ Report" data-id="' + esc(x.id) + '">🗑</button></div>';
           }).join('') + '</div>';
         $$('#rl .spec-row').forEach(function (el) { el.onclick = function () { location.hash = '#/report/' + el.dataset.id; }; });
+        $$('#rl .rdel').forEach(function (b) {
+          b.onclick = function (e) {
+            e.stopPropagation();
+            var x = list.filter(function (y) { return y.id === b.dataset.id; })[0];
+            delReport(x.id, x.clientName, function () { list = list.filter(function (y) { return y.id !== x.id; }); draw(); });
+          };
+        });
       }
       $('#rq').oninput = draw; draw();
     }).catch(function (e) { $('#rl').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
@@ -1549,11 +1573,12 @@
         '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button><div class="t"><h1>Report · ' + esc(rp.clientName) + ' <span class="ltr muted" style="font-size:16px">' + esc(rp.number) + '</span></h1>' +
         '<div class="fno">ملف <span class="ltr">' + esc(rp.fileNo) + '</span> · طلبه: ' + esc(rp.by || '—') + (rp.filledBy ? ' · ملاه: ' + esc(rp.filledBy) : '') + '</div></div>' +
         '<div class="actions-bar"><button class="btn" id="sv">حفظ</button><button class="btn primary" id="svp">حفظ وطباعة</button>' +
-        (done ? '<button class="btn" id="pdf">تحميل PDF</button>' : '') + '</div></div>' +
+        (done ? '<button class="btn" id="pdf">تحميل PDF</button>' : '') + '<button class="btn danger" id="rdel">🗑 مسح الـ Report</button></div></div>' +
         (st.data.note ? '<div class="sbanner edit">📌 ملاحظة الطلب: ' + esc(st.data.note) + '</div>' : '') +
         (done ? '' : '<div class="sbanner edit">⏳ الطلب مستنيك تملاه. بعد «حفظ» الموظفين هيشوفوه للعرض بس.</div>') +
         '<div class="editor"><div class="card panel" id="fp"></div><div class="preview"><div class="preview-box" id="pv"></div></div></div>';
       $('#bk').onclick = function () { location.hash = '#/reports'; };
+      $('#rdel').onclick = function () { delReport(rp.id, rp.clientName, function () { location.hash = '#/reports'; }); };
       setTimeout(function () { ensurePdfLibs().catch(function () { /* retried on use */ }); }, 800);
       var panel = $('#fp');
       function build() { panel.innerHTML = ''; panel.appendChild(buildInputs(st, false)); }
