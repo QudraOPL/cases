@@ -7,7 +7,7 @@
   var CHUNK = 4 * 1024 * 1024; // 4 MB (multiple of 256 KB, required by Drive resumable uploads)
 
   var S = { token: null, user: null, statuses: [], orgs: [], cases: null, cur: null, thumbs: {}, blobs: {}, caseCache: {} };
-  var ROLE = { admin: 'أدمن', staff: 'موظف', org: 'جهة', spec: 'توصيف', stock: 'مخزن' };
+  var ROLE = { admin: 'أدمن', staff: 'موظف', org: 'جهة', spec: 'توصيف', stock: 'مخزن', report: 'تقارير' };
   var PROSTHESIS = ['مشط القدم', 'تحت الركبة', 'مفصل الركبة', 'فوق الركبة', 'مفصل الحوض', 'تحت الكوع', 'فوق الكوع', 'مفصل الكتف', 'أخرى'];
   var METHODS = [['cash', 'كاش'], ['card', 'فيزا / كارت'], ['transfer', 'InstaPay / تحويل بنكي'], ['wallet', 'محفظة إلكترونية']];
   var CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED', 'KWD', 'GBP'];
@@ -192,7 +192,8 @@
   /* ======================= shell / router ======================= */
 
   function shell(active) {
-    var nav = S.user.role === 'spec' || S.user.role === 'stock' ? [] : [['cases', '#/cases', 'الحالات']];
+    var nav = S.user.role === 'spec' || S.user.role === 'stock' || S.user.role === 'report' ? [] : [['cases', '#/cases', 'الحالات']];
+    if (isAdmin() || S.user.role === 'report') nav.push(['reports', '#/reports', 'Reports']);
     if (isAdmin() || S.user.role === 'spec') nav.push(['specs', '#/specs', 'التوصيف']);
     if (isAdmin() || S.user.role === 'stock') nav.push(['stock', '#/stock', 'المخزن']);
     if (isAdmin() || (S.quotes > 0 && S.user.role !== 'org')) nav.push(['quotes', '#/quotes', 'عروض الأسعار']);
@@ -201,7 +202,7 @@
     nav.push(['account', '#/account', 'حسابي']);
     var who = esc(S.user.name) + (S.user.role === 'org' ? ' · <span class="org">' + esc(orgName(S.user.orgId)) + '</span>' : ' · ' + ROLE[S.user.role]);
     $('#app').innerHTML =
-      '<header class="topbar"><a href="' + (S.user.role === 'spec' ? '#/specs' : S.user.role === 'stock' ? '#/stock' : '#/cases') + '"><img class="logo" src="assets/logo-white.png" alt="qudra"></a>' +
+      '<header class="topbar"><a href="' + (S.user.role === 'spec' ? '#/specs' : S.user.role === 'stock' ? '#/stock' : S.user.role === 'report' ? '#/reports' : '#/cases') + '"><img class="logo" src="assets/logo-white.png" alt="qudra"></a>' +
       '<nav>' + nav.map(function (n) { return '<a href="' + n[1] + '"' + (n[0] === active ? ' class="on"' : '') + '>' + n[2] + '</a>'; }).join('') + '</nav>' +
       '<div class="who"><span>' + who + '</span>' + I18N.button() + '<button id="lo">خروج</button></div></header><main id="main"></main>';
     $('#lo').onclick = logout;
@@ -232,7 +233,7 @@
     api('listNotifs').then(function (list) {
       var box = $('.nlist', p); if (!box) return;
       box.innerHTML = list.length ? list.map(function (n) {
-        return '<a class="nitem' + (n.read ? '' : ' new') + '" href="' + esc(n.link || '#') + '"><span class="nic">' + (n.kind === 'quote' ? '💰' : '🔔') + '</span><span class="nt">' + esc(n.text) +
+        return '<a class="nitem' + (n.read ? '' : ' new') + '" href="' + esc(n.link || '#') + '"><span class="nic">' + (n.kind === 'quote' ? '💰' : n.kind === 'report' ? '📝' : '🔔') + '</span><span class="nt">' + esc(n.text) +
           '<small>' + (n.by ? esc(n.by) + ' · ' : '') + '<span class="ltr">' + esc(fmtDT(n.at)) + '</span></small></span></a>';
       }).join('') : '<div class="muted nempty">مفيش إشعارات</div>';
       $$('.nitem', box).forEach(function (a) { a.onclick = function () { closeBell(); }; });
@@ -247,6 +248,8 @@
     var p0 = parts[0];
     if (S.user.role === 'spec' && ['specs', 'spec', 'account', 'quotes', 'quote'].indexOf(p0) < 0) { location.replace('#/specs'); return; }
     if (S.user.role === 'stock' && ['stock', 'account', 'quotes', 'quote'].indexOf(p0) < 0) { location.replace('#/stock'); return; }
+    if (S.user.role === 'report' && ['reports', 'report', 'account'].indexOf(p0) < 0) { location.replace('#/reports'); return; }
+    if ((p0 === 'reports' || p0 === 'report') && (isAdmin() || S.user.role === 'report')) return p0 === 'report' && parts[1] ? viewReportEdit(parts[1]) : viewReportsList();
     if ((p0 === 'quotes' || p0 === 'quote') && S.user.role !== 'org') {
       if (p0 === 'quote' && parts[1] === 'new' && parts[2] && isAdmin()) return viewQuoteEditor(null, parts[2]);
       if (p0 === 'quote' && parts[1] && parts[2] === 'edit' && isAdmin()) return viewQuoteEditor(parts[1]);
@@ -536,7 +539,7 @@
     var d = S.cur;
     var nRep = d.docs.filter(function (x) { return x.type === 'report'; }).length;
     var tabs = [['status', 'الحالة والبيانات', null], ['media', 'الصور والفيديوهات', caseMedia().length], ['docs', 'النماذج', d.docs.length - nRep], ['maint', 'الصيانة', (d.maint || []).length]];
-    if (isStaff() && can('edit')) tabs.push(['report', 'Report', nRep]); // internal letters, never shown to organizations
+    if (isStaff()) tabs.push(['report', 'Report', nRep]); // internal letters, never shown to organizations
     else if (tab === 'report') tab = 'status';
     if (S.user.role === 'staff' && !can('edit')) { tabs = tabs.filter(function (t) { return t[0] !== 'docs'; }); if (tab === 'docs') tab = 'status'; } // no forms without "edit"
     $('#tabs').innerHTML = tabs.map(function (t) {
@@ -1451,6 +1454,7 @@
   function docSummary(d) {
     var x = d.data || {};
     if (d.type === 'receipt') return 'مدفوع ' + F.fmtMoney(x.paid || 0) + ' جنيه' + (x.remaining ? ' · متبقي ' + F.fmtMoney(x.remaining) : '') + (x.date ? ' · ' + F.fmtDate(x.date) : '');
+    if (d.type === 'report' && x.status !== 'done') return (x.note ? x.note + ' · ' : '') + 'اتطلب ' + F.fmtDate(String(d.at || '').slice(0, 10));
     if (d.type === 'report') { var n = 0; F.REPORT_SECTIONS.forEach(function (s) { n += ((x.sections || {})[s[0]] || []).filter(function (t) { return String(t || '').trim(); }).length; }); return (x.date ? F.fmtDate(x.date) + ' · ' : '') + n + ' نقطة'; }
     if (d.type === 'spec') return 'توصيف بتاريخ ' + F.fmtDate(x.date) + ' · للعرض والطباعة بس';
     if (d.type === 'warranty') return (x.periodText ? 'ضمان ' + x.periodText : '') + (x.validUntil ? ' · لحد ' + F.fmtDate(x.validUntil) : '');
@@ -1480,17 +1484,121 @@
     $$('.doc-row', body).forEach(function (r) { r.onclick = function () { location.hash = '#/case/' + d.case.id + '/doc/' + r.dataset.id; }; });
   }
 
-  // «Report» tab: the letters (إفادة) written for this case — inside the center only
+  // «Report» tab inside a case: an employee asks for a report; users with the «تقارير» role fill it in from the Reports tab.
+  // Once filled, everyone on the case's side sees it read-only. Organizations never see it.
   function drawReports(body) {
     var d = S.cur, list = d.docs.filter(function (x) { return x.type === 'report'; });
-    body.innerHTML = '<div class="doc-new"><button data-t="report"><span class="ic">📝</span><span><b>Report جديد</b><small>إفادة بالنقاط — اسم العميل متملي جاهز</small></span></button></div>' +
-      '<div class="sbanner lock">🔒 التقارير دي داخلية للمركز بس، الجهات مش بتشوفها.</div>' +
+    body.innerHTML = '<div class="doc-new"><button id="mkRep"><span class="ic">📝</span><span><b>Create report</b><small>بيروح إشعار لقسم التقارير يملاه</small></span></button></div>' +
+      '<div class="sbanner lock">🔒 التقارير دي داخلية للمركز بس، الجهات مش بتشوفها. بتتملى من قسم التقارير، وبعد الحفظ بتظهر هنا للعرض والطباعة.</div>' +
       (list.length ? '<div class="doc-list">' + list.map(function (x) {
-        return '<div class="doc-row" data-id="' + esc(x.id) + '"><span class="ic">📝</span><div style="flex:1;min-width:180px"><div class="nm">Report <span class="ltr muted small">' + esc(x.number) + '</span></div>' +
+        var done = (x.data || {}).status === 'done', open = done || isAdmin();
+        return '<div class="doc-row' + (open ? '' : ' dim') + '" data-id="' + esc(x.id) + '" data-done="' + (done ? 1 : '') + '"' + (open ? '' : ' style="cursor:default"') + '><span class="ic">📝</span><div style="flex:1;min-width:180px"><div class="nm">Report <span class="ltr muted small">' + esc(x.number) + '</span> ' +
+          (done ? '<span class="spill sp-approved">✓ اتملى</span>' : '<span class="spill sp-pending">⏳ بانتظار قسم التقارير</span>') + '</div>' +
           '<div class="muted small">' + esc(docSummary(x)) + '</div></div><div class="muted small">' + esc(fmtDT(x.at)) + (x.by ? ' · ' + esc(x.by) : '') + '</div></div>';
       }).join('') + '</div>' : '<div class="empty">لسه مفيش Report للحالة دي</div>');
-    $('.doc-new button', body).onclick = function () { location.hash = '#/case/' + d.case.id + '/new/report'; };
-    $$('.doc-row', body).forEach(function (r) { r.onclick = function () { location.hash = '#/case/' + d.case.id + '/doc/' + r.dataset.id; }; });
+    $('#mkRep', body).onclick = function () {
+      openModal('Create report', '<p>هيتبعت طلب Report لحالة <b>' + esc(d.case.name) + '</b> لقسم التقارير، وهيوصلهم إشعار يملوه.</p>' +
+        '<label class="f"><span>ملاحظة لقسم التقارير (اختياري)</span><input class="i" id="repNote" maxlength="300" placeholder="مثلاً: مطلوب للمدرسة"></label>', [
+        { label: 'ابعت الطلب', cls: 'primary', onClick: function () {
+          return api('requestReport', { caseId: d.case.id, note: ($('#repNote') || {}).value || '' }).then(function (r) {
+            toast(r.notified ? 'اتبعت ✓ — قسم التقارير وصله إشعار' : 'اتعمل الطلب ✓ (مفيش مستخدم بدور «تقارير» لسه)');
+            return api('getCase', { id: d.case.id }).then(function (nd) { S.cur = nd; S.caseCache[nd.case.id] = nd; drawTabs('report'); });
+          });
+        } },
+        { label: 'إلغاء' }
+      ]);
+    };
+    $$('.doc-row', body).forEach(function (r) {
+      r.onclick = function () {
+        if (r.dataset.done) location.hash = '#/case/' + d.case.id + '/doc/' + r.dataset.id;
+        else if (isAdmin()) location.hash = '#/report/' + r.dataset.id;
+      };
+    });
+  }
+
+  /* ---------- Reports tab (role «تقارير» + admins) ---------- */
+  function viewReportsList() {
+    var main = shell('reports');
+    main.innerHTML = '<div class="row"><h1>Reports</h1></div><p class="muted">الطلبات اللي الموظفين بعتوها من الحالات. افتح الطلب واملاه واحفظه، وبعدها بيظهر للموظفين للعرض بس.</p>' +
+      '<input class="i" id="rq" placeholder="بحث باسم العميل أو رقم الملف"><div id="rl" style="margin-top:12px"><div class="spinner"></div></div>';
+    api('listReports').then(function (list) {
+      function draw() {
+        var q = ($('#rq').value || '').trim().toLowerCase();
+        var rows = list.filter(function (x) { return !q || (x.clientName + ' ' + x.fileNo + ' ' + x.number).toLowerCase().indexOf(q) >= 0; });
+        $('#rl').innerHTML = !list.length ? '<div class="empty">لسه مفيش طلبات Report</div>' : !rows.length ? '<div class="empty">مفيش نتايج</div>' :
+          '<div class="spec-list">' + rows.map(function (x) {
+            return '<div class="card spec-row" data-id="' + esc(x.id) + '"><span class="sic">📝</span><div class="t"><b>' + esc(x.clientName) + '</b> <span class="ltr muted small">' + esc(x.number) + '</span> ' +
+              (x.status === 'done' ? '<span class="spill sp-approved">✓ اتملى</span>' : '<span class="spill sp-pending">⏳ مطلوب</span>') +
+              '<div class="muted small">طلبه: ' + esc(x.by || '—') + ' · <span class="ltr">' + esc(fmtDT(x.at)) + '</span>' + (x.filledBy ? ' · ملاه: ' + esc(x.filledBy) : '') + '</div></div></div>';
+          }).join('') + '</div>';
+        $$('#rl .spec-row').forEach(function (el) { el.onclick = function () { location.hash = '#/report/' + el.dataset.id; }; });
+      }
+      $('#rq').oninput = draw; draw();
+    }).catch(function (e) { $('#rl').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  function viewReportEdit(id) {
+    var main = shell('reports');
+    main.innerHTML = '<div class="spinner"></div>';
+    api('getReport', { id: id }).then(function (rp) {
+      var st = { type: 'report', id: rp.id, number: rp.number, data: rp.data };
+      if (!st.data.sections) st.data.sections = {};
+      F.REPORT_SECTIONS.forEach(function (x) { var a = st.data.sections[x[0]]; if (!a || !a.length) st.data.sections[x[0]] = ['']; });
+      var done = rp.status === 'done', form = F.FORMS.report;
+      main.innerHTML =
+        '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button><div class="t"><h1>Report · ' + esc(rp.clientName) + ' <span class="ltr muted" style="font-size:16px">' + esc(rp.number) + '</span></h1>' +
+        '<div class="fno">ملف <span class="ltr">' + esc(rp.fileNo) + '</span> · طلبه: ' + esc(rp.by || '—') + (rp.filledBy ? ' · ملاه: ' + esc(rp.filledBy) : '') + '</div></div>' +
+        '<div class="actions-bar"><button class="btn" id="sv">حفظ</button><button class="btn primary" id="svp">حفظ وطباعة</button>' +
+        (done ? '<button class="btn" id="pdf">تحميل PDF</button>' : '') + '</div></div>' +
+        (st.data.note ? '<div class="sbanner edit">📌 ملاحظة الطلب: ' + esc(st.data.note) + '</div>' : '') +
+        (done ? '' : '<div class="sbanner edit">⏳ الطلب مستنيك تملاه. بعد «حفظ» الموظفين هيشوفوه للعرض بس.</div>') +
+        '<div class="editor"><div class="card panel" id="fp"></div><div class="preview"><div class="preview-box" id="pv"></div></div></div>';
+      $('#bk').onclick = function () { location.hash = '#/reports'; };
+      setTimeout(function () { ensurePdfLibs().catch(function () { /* retried on use */ }); }, 800);
+      var panel = $('#fp');
+      function build() { panel.innerHTML = ''; panel.appendChild(buildInputs(st, false)); }
+      function vals() { var v = clone(st.data); v.number = st.number; return v; }
+      var t;
+      function preview() {
+        var pv = $('#pv'); if (!pv) return;
+        var w = Math.min(pv.clientWidth - 28, 760); pv.innerHTML = '';
+        form.pages.forEach(function (p) { pv.appendChild(F.renderPage(p, vals(), w / p.w)); });
+        setTimeout(function () {
+          var bx = $('.freport', pv), note = $('#rptFit'); if (!bx || !note) return;
+          var k = bx.dataset.fit;
+          note.textContent = k === 'over' ? '⚠️ الكلام كتير على صفحة واحدة — جزء منه مش هيظهر. قلّل النقط أو اختصرها.' : k && Number(k) < 0.9 ? 'الخط اتصغّر شوية علشان كل النقط تيجي في صفحة واحدة.' : '';
+          note.style.color = k === 'over' ? '#c0392b' : '';
+        }, 250);
+      }
+      build(); preview();
+      panel.addEventListener('input', function (e) { var k = e.target.dataset.k; if (!k) return; setPath(st.data, k, e.target.value); clearTimeout(t); t = setTimeout(preview, 80); });
+      panel.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-addpt],[data-delpt]'); if (!b) return;
+        var sec = st.data.sections;
+        if (b.dataset.addpt) (sec[b.dataset.addpt] = sec[b.dataset.addpt] || []).push('');
+        else { var p = b.dataset.delpt.split('.'); sec[p[0]].splice(Number(p[1]), 1); }
+        build(); preview();
+        if (b.dataset.addpt) { var all = $$('[data-k^="sections.' + b.dataset.addpt + '."]', panel); if (all.length) all[all.length - 1].focus(); }
+      });
+      var rz; window.onresize = function () { clearTimeout(rz); rz = setTimeout(preview, 150); };
+      function save() {
+        return api('fillReport', { id: st.id, data: st.data }).then(function (r) {
+          st.data = r.data;
+          makePdf('report', vals()).then(readB64).then(function (b64) { return api('attachDocPdf', { id: st.id, b64: b64 }); })
+            .catch(function (e) { console.warn('PDF archive failed', e); });
+          return vals();
+        });
+      }
+      $('#sv').onclick = function () { var b = this; b.disabled = true; save().then(function () { toast('اتحفظ ✓ — الموظفين يقدروا يشوفوه دلوقتي'); viewReportEdit(id); }).catch(function (e) { toast(e.message, true); b.disabled = false; }); };
+      $('#svp').onclick = function () { var b = this; b.disabled = true; save().then(function (v) { return printForm('report', v); }).then(function () { viewReportEdit(id); }).catch(function (e) { toast(e.message, true); b.disabled = false; }); };
+      if ($('#pdf')) $('#pdf').onclick = function () {
+        var b = this; b.disabled = true;
+        makePdf('report', vals()).then(function (blob) {
+          var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Report ' + rp.number + ' - ' + rp.clientName + '.pdf';
+          document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+        }).catch(function (e) { toast(e.message, true); }).then(function () { b.disabled = false; });
+      };
+    }).catch(function (e) { main.innerHTML = '<div class="empty">' + esc(e.message) + '<br><br><a href="#/reports">رجوع</a></div>'; });
   }
 
   /* ======================= document editor ======================= */
@@ -1595,7 +1703,7 @@
       S.cur = r[0];
       var doc = r[1];
       if (newType && !can('edit')) { location.hash = '#/case/' + caseId + '/docs'; return; }
-      if ((newType === 'report' || (doc && doc.type === 'report')) && !isStaff()) { location.hash = '#/case/' + caseId; return; }
+      if (newType === 'report' || (doc && doc.type === 'report' && !isStaff())) { location.hash = '#/case/' + caseId + '/report'; return; }
       var type = doc ? doc.type : newType;
       if (!F.FORMS[type]) { location.hash = '#/case/' + caseId + '/docs'; return; }
       if (type === 'spec') { if (doc) drawSpecDoc(doc); else location.hash = '#/case/' + caseId + '/docs'; return; }
@@ -1639,7 +1747,7 @@
 
   function drawEditor(st) {
     // A saved form opens locked; staff press «✎ تعديل» to change it (e.g. fix a wrong amount on a receipt)
-    var cd = S.cur, form = F.FORMS[st.type], canEdit = can('edit'), locked = !!st.id && !st.editing, ro = !canEdit || locked;
+    var cd = S.cur, form = F.FORMS[st.type], canEdit = can('edit') && st.type !== 'report', locked = !!st.id && !st.editing, ro = !canEdit || locked;
     var main = $('#main');
     main.innerHTML =
       '<div class="case-head"><button class="back" id="bk" title="رجوع">→</button>' +
@@ -1652,8 +1760,10 @@
       (st.id && !ro ? '<button class="btn" id="cx">إلغاء التعديل</button>' : '') +
       (st.id ? (ro ? '<button class="btn' + (canEdit ? '' : ' primary') + '" id="pr">طباعة</button>' : '') + '<button class="btn" id="pdf">تحميل PDF</button>' : '') +
       (st.id && canEdit ? '<button class="btn wa" id="wa">' + WA_ICON + ' واتساب</button>' : '') +
-      (st.id && can('del') ? '<button class="btn danger" id="dd">مسح</button>' : '') +
+      (st.type === 'report' && isAdmin() ? '<a class="btn" href="#/report/' + esc(st.id) + '">✎ عدّل في Reports</a>' : '') +
+      (st.id && can('del') && (st.type !== 'report' || isAdmin()) ? '<button class="btn danger" id="dd">مسح</button>' : '') +
       '</div></div>' +
+      (st.type === 'report' ? '<div class="sbanner lock">🔒 الـ Report للعرض والطباعة بس. بيتعدل من قسم التقارير.</div>' : '') +
       (st.id && canEdit ? '<div class="sbanner ' + (locked ? 'lock' : 'edit') + '">' + (locked ? '🔒 النموذج محفوظ. علشان تغيّر فيه دوس «✎ تعديل».' : '✎ إنت بتعدّل النموذج دلوقتي. التغييرات مش بتتحفظ غير لما تدوس «حفظ».') + '</div>' : '') +
       '<div class="editor"><div class="card panel" id="fp"></div><div class="preview"><div class="preview-box" id="pv"></div>' +
       (st.id ? '' : '<p class="muted small" style="text-align:center">' + (st.type === 'receipt' ? 'رقم الإيصال' : st.type === 'warranty' ? 'رقم الكارت' : 'رقم الملف') + ' بيظهر بعد الحفظ</p>') + '</div></div>';
@@ -1906,7 +2016,7 @@
         var pts = (d.sections || {})[x[0]] || [];
         html += '<fieldset class="rpt-sec"><legend>' + esc(x[1].replace(/:$/, '')) + ' <span class="muted small">(' + pts.length + ' نقطة)</span></legend>' +
           pts.map(function (t, i) {
-            return '<div class="rpt-pt"><span class="dot">●</span><textarea class="i" rows="1" data-k="sections.' + x[0] + '.' + i + '" placeholder="اكتب النقطة…"' + (ro ? ' readonly' : '') + '>' + esc(t) + '</textarea>' +
+            return '<div class="rpt-pt"><span class="dot">●</span><textarea class="i" rows="1" data-k="sections.' + x[0] + '.' + i + '"' + (ro ? ' readonly placeholder="—"' : ' placeholder="اكتب النقطة…"') + '>' + esc(t) + '</textarea>' +
               (ro ? '' : '<button type="button" class="btn sm ghost" data-delpt="' + x[0] + '.' + i + '" title="امسح النقطة">🗑</button>') + '</div>';
           }).join('') +
           (ro ? '' : '<button type="button" class="btn sm" data-addpt="' + x[0] + '">+ نقطة</button>') + '</fieldset>';
@@ -2597,7 +2707,7 @@
     var body = h('<div style="display:grid;gap:12px">' +
       '<label class="f"><span>الاسم</span><input class="i" name="name" value="' + esc(u.name || '') + '"></label>' +
       '<label class="f"><span>اسم المستخدم (إنجليزي)</span><input class="i ltr" name="username" autocapitalize="none" value="' + esc(u.username || '') + '"></label>' +
-      '<label class="f"><span>النوع</span><select class="i" name="role"><option value="staff">موظف</option><option value="org">جهة</option><option value="spec">توصيف</option><option value="stock">مخزن</option><option value="admin">أدمن</option></select></label>' +
+      '<label class="f"><span>النوع</span><select class="i" name="role"><option value="staff">موظف</option><option value="org">جهة</option><option value="spec">توصيف</option><option value="stock">مخزن</option><option value="report">تقارير</option><option value="admin">أدمن</option></select></label>' +
       '<label class="f" id="orgF"><span>الجهة</span><select class="i" name="orgId"><option value="">اختار الجهة</option>' +
       S.orgs.map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.name) + '</option>'; }).join('') + '</select></label>' +
       '<label class="f"><span>' + (u.id ? 'باسورد جديد (سيبه فاضي لو مش عايز تغيّره)' : 'الباسورد (6 حروف على الأقل)') + '</span>' +
